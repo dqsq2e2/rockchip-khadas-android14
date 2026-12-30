@@ -14,7 +14,6 @@ on:
         type: choice
         options:
           - all
-          - uboot
           - kernel
           - android
 
@@ -57,7 +56,7 @@ jobs:
           sudo mount /dev/github/runner /builder
           sudo chown -R runner.runner /builder
           sudo apt-get update
-          sudo apt-get install -qq -y device-tree-compiler zip u-boot-tools \
+          sudo apt-get install -qq -y android-sdk-libsparse-utils device-tree-compiler zip u-boot-tools \
             python-is-python3 build-essential gcc-aarch64-linux-gnu \
             bc binutils-aarch64-linux-gnu bison bsdextrautils ca-certificates ccache \
             clang coreutils cpio crossbuild-essential-arm64 curl \
@@ -73,30 +72,6 @@ jobs:
           /bin/cp -a ${{ github.workspace }}/* /builder/
           sudo ln -svf /usr/bin/python3 /usr/bin/python2
           df -Th
-
-      - name: Build U-Boot 2017
-        if: ${{ env.BUILD_TARGET == 'all' || env.BUILD_TARGET == 'uboot' }}
-        working-directory: /builder
-        run: |
-          set -xe
-          cd /builder/u-boot
-          ./kdev-build-uboot.sh
-          TIMESTAMP=$(date +%Y%m%d)
-          cp uboot.img /builder/release/uboot.img
-          cp uboot.img /builder/release/uboot-${TIMESTAMP}.img
-
-      - name: Upload U-Boot to Release
-        if: ${{ env.BUILD_TARGET == 'all' || env.BUILD_TARGET == 'uboot' }}
-        uses: ncipollo/release-action@main
-        with:
-          tag: tvi2211r_uboot
-          artifacts: /builder/release/uboot*.img
-          allowUpdates: true
-          removeArtifacts: false
-          replacesArtifacts: true
-          token: ${{ secrets.GITHUB_TOKEN }}
-          body: |
-            # Techvision TVI2211R Khadas Android 14 U-Boot
 
       - name: Build Kernel 6.1
         if: ${{ env.BUILD_TARGET == 'all' || env.BUILD_TARGET == 'kernel' }}
@@ -129,18 +104,18 @@ jobs:
           body: |
             # Techvision TVI2211R Khadas Android 14 Kernel 6.1
 
-      - name: Build Android update.img
+      - name: Build Dual-Mode Android 14 Image (Mainline U-Boot)
         if: ${{ env.BUILD_TARGET == 'all' || env.BUILD_TARGET == 'android' }}
         working-directory: /builder
         run: |
           set -xe
-          ./build-update.sh
+          sudo ./build-update.sh
           TIMESTAMP=$(date +%Y%m%d)
           cd /builder/rockdev
-          ls -alh update.img
-          pigz -c update.img > /builder/release/TVI2211R-Khadas-Android14-update.img.gz
-          cp -a /builder/release/TVI2211R-Khadas-Android14-update.img.gz /builder/release/TVI2211R-Khadas-Android14-update-${TIMESTAMP}.img.gz
-          (cd /builder/release && sha256sum TVI2211R-Khadas-Android14-update*.img.gz > ANDROID_SHA256SUMS)
+          ls -alh TVI2211R-Khadas-Android14.img
+          pigz -c TVI2211R-Khadas-Android14.img > /builder/release/TVI2211R_Android14_Khadas.img.gz
+          cp -a /builder/release/TVI2211R_Android14_Khadas.img.gz /builder/release/TVI2211R_Android14_Khadas_${TIMESTAMP}.img.gz
+          (cd /builder/release && sha256sum TVI2211R_Android14_Khadas*.img.gz > ANDROID_SHA256SUMS)
           ls -alh /builder/release/
 
       - name: Upload Android 14 to Release
@@ -149,7 +124,7 @@ jobs:
         with:
           tag: tvi2211r_android14
           artifacts: |
-            /builder/release/TVI2211R-Khadas-Android14-update*.img.gz
+            /builder/release/TVI2211R_Android14_Khadas*.img.gz
             /builder/release/ANDROID_SHA256SUMS
           allowUpdates: true
           removeArtifacts: false
@@ -157,4 +132,8 @@ jobs:
           makeLatest: true
           token: ${{ secrets.GITHUB_TOKEN }}
           body: |
-            # Techvision TVI2211R Khadas Android 14
+            # Techvision TVI2211R Khadas Android 14 (Mainline U-Boot, Dual-Mode)
+
+            - Mainline RKdev U-Boot (tvi2211r-v1-emmc-12.30-r1), no recovery partition
+            - Single raw GPT image supporting both whole-disk LBA 0 flash and RKdev mapped flash
+            - Auto-expands userdata to full eMMC on first boot
