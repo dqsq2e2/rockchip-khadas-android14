@@ -285,6 +285,7 @@ struct dw_mipi_dsi2 {
 	bool dual_connector_split;
 	bool left_display;
 	u32 split_area;
+	bool component_added;
 };
 
 struct dw_mipi_dsi2 *mdsi1 = NULL;
@@ -1603,6 +1604,7 @@ static int dw_mipi_dsi2_host_attach(struct mipi_dsi_host *host,
 				   struct mipi_dsi_device *device)
 {
 	struct dw_mipi_dsi2 *dsi2 = host_to_dsi2(host);
+	int ret;
 
 	if (dsi2->master)
 		return 0;
@@ -1616,12 +1618,26 @@ static int dw_mipi_dsi2_host_attach(struct mipi_dsi_host *host,
 	dsi2->format = device->format;
 	dsi2->mode_flags = device->mode_flags;
 
+	if (!dsi2->component_added) {
+		ret = component_add(dsi2->dev, &dw_mipi_dsi2_ops);
+		if (ret)
+			return ret;
+		dsi2->component_added = true;
+	}
+
 	return 0;
 }
 
 static int dw_mipi_dsi2_host_detach(struct mipi_dsi_host *host,
 				   struct mipi_dsi_device *device)
 {
+	struct dw_mipi_dsi2 *dsi2 = host_to_dsi2(host);
+
+	if (dsi2->component_added) {
+		component_del(dsi2->dev, &dw_mipi_dsi2_ops);
+		dsi2->component_added = false;
+	}
+
 	return 0;
 }
 
@@ -1891,11 +1907,24 @@ static int dw_mipi_dsi2_probe(struct platform_device *pdev)
 		mdsi1 = dsi2;
 	}
 
-	return component_add(&pdev->dev, &dw_mipi_dsi2_ops);
+	return 0;
 }
 
 static int dw_mipi_dsi2_remove(struct platform_device *pdev)
 {
+	struct dw_mipi_dsi2 *dsi2 = platform_get_drvdata(pdev);
+
+	if (dsi2->component_added) {
+		component_del(dsi2->dev, &dw_mipi_dsi2_ops);
+		dsi2->component_added = false;
+	}
+
+	mipi_dsi_host_unregister(&dsi2->host);
+	if (mdsi1 == dsi2)
+		mdsi1 = NULL;
+	if (mdsi2 == dsi2)
+		mdsi2 = NULL;
+
 	return 0;
 }
 
