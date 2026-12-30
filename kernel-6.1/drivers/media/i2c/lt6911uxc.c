@@ -1266,6 +1266,15 @@ static int lt6911uxc_check_chip_id(struct lt6911uxc *lt6911uxc)
 	lt6911uxc_i2c_enable(sd);
 	ret  = i2c_rd8(sd, CHIPID_L, &id_l);
 	ret |= i2c_rd8(sd, CHIPID_H, &id_h);
+	if (!ret && ((id_h << 8) | id_l) != LT6911UXC_CHIPID) {
+		u8 tvi_l = 0, tvi_h = 0;
+		if (!i2c_rd8(sd, CHIPID_TVI_L, &tvi_l) &&
+		    !i2c_rd8(sd, CHIPID_TVI_H, &tvi_h) &&
+		    ((tvi_h << 8) | tvi_l) == LT6911UXC_CHIPID_TVI) {
+			id_l = tvi_l;
+			id_h = tvi_h;
+		}
+	}
 
 	ret |= i2c_rd8(sd, FW_VER_A, &fw_a);
 	ret |= i2c_rd8(sd, FW_VER_B, &fw_b);
@@ -1275,7 +1284,7 @@ static int lt6911uxc_check_chip_id(struct lt6911uxc *lt6911uxc)
 
 	if (!ret) {
 		chipid = (id_h << 8) | id_l;
-		if (chipid != LT6911UXC_CHIPID) {
+		if (chipid != LT6911UXC_CHIPID && chipid != LT6911UXC_CHIPID_TVI) {
 			dev_err(dev, "chipid err, read:%#x, expect:%#x\n",
 					chipid, LT6911UXC_CHIPID);
 			return -EINVAL;

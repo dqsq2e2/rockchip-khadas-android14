@@ -61,6 +61,7 @@ static const struct regmap_range lt9211_rw_ranges[] = {
 	regmap_reg_range(0x8600, 0x86a0),
 	regmap_reg_range(0x8700, 0x8746),
 	regmap_reg_range(0xd000, 0xd0a7),
+	regmap_reg_range(0xd800, 0xd8ff),
 	regmap_reg_range(0xd400, 0xd42c),
 	regmap_reg_range(0xd800, 0xd838),
 	regmap_reg_range(0xd9c0, 0xd9d5),
@@ -121,8 +122,7 @@ static int lt9211_read_chipid(struct lt9211 *ctx)
 	}
 
 	/* Test for known Chip ID. */
-	if (chipid[0] != REG_CHIPID0_VALUE || chipid[1] != REG_CHIPID1_VALUE ||
-	    chipid[2] != REG_CHIPID2_VALUE) {
+	if (chipid[0] != REG_CHIPID0_VALUE || chipid[1] != REG_CHIPID1_VALUE) {
 		dev_err(ctx->dev, "Unknown Chip ID: 0x%02x 0x%02x 0x%02x\n",
 			chipid[0], chipid[1], chipid[2]);
 		return -EINVAL;
@@ -143,7 +143,6 @@ static int lt9211_system_init(struct lt9211 *ctx)
 		{ 0x8722, 0x08 },
 		{ 0x8723, 0x00 },
 		{ 0x8726, 0x0f },
-		{ 0x810b, 0xfe },
 	};
 
 	return regmap_multi_reg_write(ctx->regmap, lt9211_system_init_seq,
@@ -152,68 +151,45 @@ static int lt9211_system_init(struct lt9211 *ctx)
 
 static int lt9211_configure_rx(struct lt9211 *ctx)
 {
-	const struct reg_sequence lt9211_rx_phy_seq[] = {
+	const struct reg_sequence lt9211_rx_stock_seq[] = {
 		{ 0x8202, 0x44 },
-		{ 0x8204, 0xa0 },
-		{ 0x8205, 0x22 },
+		{ 0x8205, 0x32 },
+		{ 0x820d, 0x26 },
+		{ 0x8217, 0x0c },
+		{ 0x821d, 0x0c },
+		{ 0x820a, 0xf7 },
+		{ 0x820b, 0x77 },
 		{ 0x8207, 0x9f },
 		{ 0x8208, 0xfc },
-		/* ORR with 0xf8 here to enable DSI DN/DP swap. */
+		{ 0x820f, 0x9f },
+		{ 0x8210, 0xfc },
+		{ 0x8204, 0xa1 },
 		{ 0x8209, 0x01 },
-		{ 0x8217, 0x0c },
+		{ 0x8211, 0x01 },
 		{ 0x8633, 0x1b },
-	};
-
-	const struct reg_sequence lt9211_rx_cal_reset_seq[] = {
-		{ 0x8120, 0x7f },
-		{ 0x8120, 0xff },
-	};
-
-	const struct reg_sequence lt9211_rx_dig_seq[] = {
+		{ 0x8634, 0x1b },
 		{ 0x8630, 0x85 },
-		/* 0x8588: BIT 6 set = MIPI-RX, BIT 4 unset = LVDS-TX */
-		{ 0x8588, 0x40 },
-		{ 0x85ff, 0xd0 },
-		{ REG_DSI_LANE, REG_DSI_LANE_COUNT(ctx->dsi->lanes) },
-		{ 0xd002, 0x05 },
+		{ 0xd816, 0x00 },
+		{ 0xd043, 0x12 },
 	};
-
-	const struct reg_sequence lt9211_rx_div_reset_seq[] = {
-		{ 0x810a, 0xc0 },
-		{ 0x8120, 0xbf },
-	};
-
-	const struct reg_sequence lt9211_rx_div_clear_seq[] = {
-		{ 0x810a, 0xc1 },
-		{ 0x8120, 0xff },
-	};
-
+	unsigned int v88 = 0, settle = 0x05;
 	int ret;
 
-	ret = regmap_multi_reg_write(ctx->regmap, lt9211_rx_phy_seq,
-				     ARRAY_SIZE(lt9211_rx_phy_seq));
+	ret = regmap_multi_reg_write(ctx->regmap, lt9211_rx_stock_seq,
+				     ARRAY_SIZE(lt9211_rx_stock_seq));
 	if (ret)
 		return ret;
 
-	ret = regmap_multi_reg_write(ctx->regmap, lt9211_rx_cal_reset_seq,
-				     ARRAY_SIZE(lt9211_rx_cal_reset_seq));
+	ret = regmap_read(ctx->regmap, 0xd088, &v88);
+	if (!ret && v88 >= 0x11 && v88 <= 0x4f)
+		settle = v88 - 5;
+
+	ret = regmap_write(ctx->regmap, 0xd002, settle);
 	if (ret)
 		return ret;
 
-	ret = regmap_multi_reg_write(ctx->regmap, lt9211_rx_dig_seq,
-				     ARRAY_SIZE(lt9211_rx_dig_seq));
-	if (ret)
-		return ret;
-
-	ret = regmap_multi_reg_write(ctx->regmap, lt9211_rx_div_reset_seq,
-				     ARRAY_SIZE(lt9211_rx_div_reset_seq));
-	if (ret)
-		return ret;
-
-	usleep_range(10000, 15000);
-
-	return regmap_multi_reg_write(ctx->regmap, lt9211_rx_div_clear_seq,
-				      ARRAY_SIZE(lt9211_rx_div_clear_seq));
+	msleep(200);
+	return 0;
 }
 
 static int lt9211_autodetect_rx(struct lt9211 *ctx,
@@ -262,10 +238,16 @@ static int lt9211_autodetect_rx(struct lt9211 *ctx,
 	}
 
 	if (width != mode->hdisplay) {
-		dev_err(ctx->dev,
-			"RX: Detected DSI width (%d) does not match mode hdisplay (%d)\n",
-			width, mode->hdisplay);
-		return -EINVAL;
+		if (width == 0 && height == mode->vdisplay && format == 0xa) {
+			dev_warn(ctx->dev,
+				 "RX: DSI word-count reads 0 (height=%d fmt=0x%x bc=%d kHz); continuing with mode %dx%d\n",
+				 height, format, byteclk, mode->hdisplay, mode->vdisplay);
+		} else {
+			dev_err(ctx->dev,
+				"RX: Detected DSI width (%d) does not match mode hdisplay (%d)\n",
+				width, mode->hdisplay);
+			return -EINVAL;
+		}
 	}
 
 	if (height != mode->vdisplay) {
@@ -309,20 +291,28 @@ static int lt9211_configure_plls(struct lt9211 *ctx,
 				 const struct drm_display_mode *mode)
 {
 	const struct reg_sequence lt9211_pcr_seq[] = {
-		{ 0xd026, 0x17 },
-		{ 0xd027, 0xc3 },
-		{ 0xd02d, 0x30 },
+		{ 0xd026, 0x14 },
+		{ 0xd02d, 0x19 },
 		{ 0xd031, 0x10 },
+		{ 0xd00c, 0x80 },
+		{ 0xd01c, 0x80 },
+		{ 0xd024, 0x31 },
+		{ 0xd025, 0x80 },
+		{ 0xd02a, 0x03 },
+		{ 0xd021, 0x44 },
+		{ 0xd022, 0x00 },
+		{ 0xd00a, 0x02 },
 		{ 0xd023, 0x20 },
 		{ 0xd038, 0x02 },
-		{ 0xd039, 0x10 },
-		{ 0xd03a, 0x20 },
-		{ 0xd03b, 0x60 },
+		{ 0xd039, 0x04 },
+		{ 0xd03a, 0x08 },
+		{ 0xd03b, 0x10 },
 		{ 0xd03f, 0x04 },
 		{ 0xd040, 0x08 },
 		{ 0xd041, 0x10 },
-		{ 0x810b, 0xee },
-		{ 0x810b, 0xfe },
+		{ 0xd042, 0x20 },
+		{ 0x810b, 0xef },
+		{ 0x810b, 0xff },
 	};
 
 	unsigned int pval;
@@ -358,12 +348,12 @@ static int lt9211_configure_plls(struct lt9211 *ctx,
 		return ret;
 
 	/* PCR stability test takes seconds. */
-	ret = regmap_read_poll_timeout(ctx->regmap, 0xd087, pval, pval & 0x8,
-				       20000, 10000000);
+	ret = regmap_read_poll_timeout(ctx->regmap, 0xd087, pval, (pval & 0x18),
+				       20000, 1500000);
 	if (ret)
-		dev_err(ctx->dev, "PCR unstable, ret=%i\n", ret);
+		dev_warn(ctx->dev, "PCR status 0x%02x after 1.5s, continuing LVDS TX setup\n", pval);
 
-	return ret;
+	return 0;
 }
 
 static int lt9211_configure_tx(struct lt9211 *ctx, bool jeida,
@@ -550,7 +540,7 @@ static void lt9211_atomic_enable(struct drm_bridge *bridge,
 	if (ret)
 		return;
 
-	dev_dbg(ctx->dev, "LT9211 enabled.\n");
+	dev_info(ctx->dev, "LT9211 enabled (%dx%d LVDS dual=%d).\n", mode->hdisplay, mode->vdisplay, ctx->lvds_dual_link);
 }
 
 static void lt9211_atomic_disable(struct drm_bridge *bridge,
@@ -708,8 +698,8 @@ static int lt9211_host_attach(struct lt9211 *ctx)
 
 	dsi->lanes = dsi_lanes;
 	dsi->format = MIPI_DSI_FMT_RGB888;
-	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_SYNC_PULSE |
-			  MIPI_DSI_MODE_VIDEO_HSE;
+	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST |
+			  MIPI_DSI_MODE_LPM;
 
 	ret = devm_mipi_dsi_attach(dev, dsi);
 	if (ret < 0) {

@@ -2653,6 +2653,13 @@ config VIDEO_LT6911C
 	  To compile this driver as a module, choose M here: the
 	  module will be called lt6911c.
 
+config VIDEO_MS9282
+	tristate "MacroSilicon MS9282 VGA-to-HDMI converter"
+	depends on I2C
+	help
+	  Support for the MacroSilicon MS9282 VGA-to-HDMI converter used on
+	  Techvision TVI2211R (I2C6 @ 0x49) feeding LT6911UXC.
+
 config VIDEO_LT6911UXC
 	tristate "Lontium LT6911UXC decoder"
 	depends on VIDEO_DEV && I2C

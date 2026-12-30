@@ -1,0 +1,160 @@
+name: Techvision TVI2211R Khadas Android14
+
+on:
+  push:
+    branches:
+      - tvi2211r
+  repository_dispatch:
+  workflow_dispatch:
+    inputs:
+      build_target:
+        description: "选择要构建的内容"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - uboot
+          - kernel
+          - android
+
+permissions:
+  contents: write
+
+env:
+  TZ: Asia/Shanghai
+  BUILD_TARGET: ${{ inputs.build_target || 'all' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show environment
+        run: |
+          nproc
+          uname -a
+          free -h
+          df -h
+
+      - name: Install dependencies
+        run: |
+          mnt_size=$(expr $(df -h /mnt | tail -1 | awk '{print $4}' | sed 's/[[:alpha:]]//g' | sed 's/\..*//') - 1)
+          root_size=$(expr $(df -h / | tail -1 | awk '{print $4}' | sed 's/[[:alpha:]]//g' | sed 's/\..*//') - 4)
+          sudo truncate -s "${mnt_size}"G /mnt/mnt.img
+          sudo truncate -s "${root_size}"G /root.img
+          sudo losetup /dev/loop6 /mnt/mnt.img
+          sudo losetup /dev/loop7 /root.img
+          sudo pvcreate /dev/loop6
+          sudo pvcreate /dev/loop7
+          sudo vgcreate github /dev/loop6 /dev/loop7
+          sudo lvcreate -n runner -l 100%FREE github
+          sudo mkfs.xfs /dev/github/runner
+          sudo mkdir -p /builder
+          sudo mount /dev/github/runner /builder
+          sudo chown -R runner.runner /builder
+          sudo apt-get update
+          sudo apt-get install -qq -y device-tree-compiler zip u-boot-tools \
+            python-is-python3 build-essential gcc-aarch64-linux-gnu \
+            bc binutils-aarch64-linux-gnu bison bsdextrautils ca-certificates ccache \
+            clang coreutils cpio crossbuild-essential-arm64 curl \
+            dwarves e2fsprogs f2fs-tools fakeroot fdisk file flex gawk \
+            gcc-arm-linux-gnueabi gdisk git gzip jq kmod \
+            libbison-dev libelf-dev libfdt-dev libfl-dev libgmp3-dev liblz4-tool \
+            libmpc-dev libncurses-dev libpython3-dev libssl-dev lld llvm \
+            lz4 lzma lzop make mtools openssl p7zip-full parted patch \
+            pigz pkg-config pv python3 python3-dev python3-pip rsync sed \
+            swig tar unzip util-linux uuid-dev wget xfsprogs xxd xz-utils \
+            zlib1g-dev zstd mkbootimg
+          mkdir -p /builder/release/
+          /bin/cp -a ${{ github.workspace }}/* /builder/
+          sudo ln -svf /usr/bin/python3 /usr/bin/python2
+          df -Th
+
+      - name: Build U-Boot 2017
+        if: ${{ env.BUILD_TARGET == 'all' || env.BUILD_TARGET == 'uboot' }}
+        working-directory: /builder
+        run: |
+          set -xe
+          cd /builder/u-boot
+          ./kdev-build-uboot.sh
+          TIMESTAMP=$(date +%Y%m%d)
+          cp uboot.img /builder/release/uboot.img
+          cp uboot.img /builder/release/uboot-${TIMESTAMP}.img
+
+      - name: Upload U-Boot to Release
+        if: ${{ env.BUILD_TARGET == 'all' || env.BUILD_TARGET == 'uboot' }}
+        uses: ncipollo/release-action@main
+        with:
+          tag: tvi2211r_uboot
+          artifacts: /builder/release/uboot*.img
+          allowUpdates: true
+          removeArtifacts: false
+          replacesArtifacts: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+          body: |
+            # Techvision TVI2211R Khadas Android 14 U-Boot
+
+      - name: Build Kernel 6.1
+        if: ${{ env.BUILD_TARGET == 'all' || env.BUILD_TARGET == 'kernel' }}
+        working-directory: /builder
+        run: |
+          set -xe
+          cd /builder/kernel-6.1
+          ./kdev-build-kernel.sh
+          TIMESTAMP=$(date +%Y%m%d)
+          cp boot.img /builder/release/boot.img
+          cp boot.img /builder/release/boot-${TIMESTAMP}.img
+          cp arch/arm64/boot/Image /builder/release/Image
+          cp arch/arm64/boot/dts/rockchip/rk3588-techvision-tvi2211r.dtb /builder/release/rk3588-techvision-tvi2211r.dtb
+          (cd /builder/release && sha256sum boot.img Image rk3588-techvision-tvi2211r.dtb > KERNEL_SHA256SUMS)
+
+      - name: Upload Kernel to Release
+        if: ${{ env.BUILD_TARGET == 'all' || env.BUILD_TARGET == 'kernel' }}
+        uses: ncipollo/release-action@main
+        with:
+          tag: tvi2211r_kernel
+          artifacts: |
+            /builder/release/boot*.img
+            /builder/release/Image
+            /builder/release/rk3588-techvision-tvi2211r.dtb
+            /builder/release/KERNEL_SHA256SUMS
+          allowUpdates: true
+          removeArtifacts: false
+          replacesArtifacts: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+          body: |
+            # Techvision TVI2211R Khadas Android 14 Kernel 6.1
+
+      - name: Build Android update.img
+        if: ${{ env.BUILD_TARGET == 'all' || env.BUILD_TARGET == 'android' }}
+        working-directory: /builder
+        run: |
+          set -xe
+          ./build-update.sh
+          TIMESTAMP=$(date +%Y%m%d)
+          cd /builder/rockdev
+          ls -alh update.img
+          pigz -c update.img > /builder/release/TVI2211R-Khadas-Android14-update.img.gz
+          cp -a /builder/release/TVI2211R-Khadas-Android14-update.img.gz /builder/release/TVI2211R-Khadas-Android14-update-${TIMESTAMP}.img.gz
+          (cd /builder/release && sha256sum TVI2211R-Khadas-Android14-update*.img.gz > ANDROID_SHA256SUMS)
+          ls -alh /builder/release/
+
+      - name: Upload Android 14 to Release
+        if: ${{ env.BUILD_TARGET == 'all' || env.BUILD_TARGET == 'android' }}
+        uses: ncipollo/release-action@main
+        with:
+          tag: tvi2211r_android14
+          artifacts: |
+            /builder/release/TVI2211R-Khadas-Android14-update*.img.gz
+            /builder/release/ANDROID_SHA256SUMS
+          allowUpdates: true
+          removeArtifacts: false
+          replacesArtifacts: true
+          makeLatest: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+          body: |
+            # Techvision TVI2211R Khadas Android 14

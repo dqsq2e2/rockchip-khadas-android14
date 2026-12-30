@@ -2,3 +2,4 @@
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-khadas-edge2.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-bdy-g98.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-aiot-3588ied.dtb
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-techvision-tvi2211r.dtb

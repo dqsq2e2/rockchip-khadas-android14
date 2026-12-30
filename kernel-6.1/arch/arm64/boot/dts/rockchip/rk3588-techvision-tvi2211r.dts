@@ -1,0 +1,1013 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Techvision TVI2211R (RK3588) Android 14 / Linux 6.1 BSP device tree.
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/clock/rk3588-cru.h>
+#include <dt-bindings/display/rockchip_vop.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/leds/common.h>
+#include <dt-bindings/pinctrl/rockchip.h>
+#include <dt-bindings/pwm/pwm.h>
+#include <dt-bindings/soc/rockchip,vop2.h>
+#include <dt-bindings/usb/pd.h>
+#include "rk3588.dtsi"
+#include "rk3588-rk806-single.dtsi"
+#include "rk3588-android.dtsi"
+
+/ {
+	model = "Techvision TVI2211R";
+	compatible = "techvision,tvi2211r", "rockchip,rk3588";
+
+	aliases {
+		ethernet0 = &gmac1;
+		mmc0 = &sdhci;
+		mmc1 = &sdio;
+		serial2 = &uart2;
+		serial9 = &uart9;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		cma {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0x0 (256 * 0x100000)>;
+			linux,cma-default;
+		};
+	};
+
+	adc_keys: adc-keys {
+		compatible = "adc-keys";
+		io-channels = <&saradc 1>;
+		io-channel-names = "buttons";
+		keyup-threshold-microvolt = <1800000>;
+		poll-interval = <100>;
+
+		vol-up-key {
+			label = "Recovery";
+			linux,code = <KEY_VOLUMEUP>;
+			press-threshold-microvolt = <17000>;
+		};
+	};
+
+	gpio_keys: gpio-keys {
+		compatible = "gpio-keys";
+		autorepeat;
+		pinctrl-names = "default";
+		pinctrl-0 = <&tvi_key_gpios>;
+
+		vol-up-key {
+			label = "Volume Up";
+			debounce-interval = <10>;
+			gpios = <&gpio3 RK_PC6 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_VOLUMEUP>;
+		};
+
+		vol-down-key {
+			label = "Volume Down";
+			debounce-interval = <10>;
+			gpios = <&gpio3 RK_PC4 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_VOLUMEDOWN>;
+		};
+
+		back-key {
+			label = "Back";
+			debounce-interval = <10>;
+			gpios = <&gpio3 RK_PC5 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_BACK>;
+		};
+	};
+
+	gpio_leds: gpio-leds {
+		compatible = "gpio-leds";
+
+		led_status: led-status {
+			color = <LED_COLOR_ID_RED>;
+			function = LED_FUNCTION_STATUS;
+			label = "tvi-red";
+			gpios = <&gpio3 RK_PD0 GPIO_ACTIVE_HIGH>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&tvi_led_gpio>;
+			linux,default-trigger = "default-on";
+			default-state = "on";
+		};
+	};
+
+	ext_cam_clk: external-camera-clock {
+		compatible = "fixed-clock";
+		clock-frequency = <27000000>;
+		clock-output-names = "CLK_CAMERA_27MHZ";
+		#clock-cells = <0>;
+	};
+
+	vcc12v_dcin: vcc12v-dcin {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc12v_dcin";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <12000000>;
+		regulator-max-microvolt = <12000000>;
+	};
+
+	vcc5v0_sys: vcc5v0-sys {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_sys";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		vin-supply = <&vcc12v_dcin>;
+	};
+
+	vcc5v0_usbdcin: vcc5v0-usbdcin {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_usbdcin";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		vin-supply = <&vcc12v_dcin>;
+	};
+
+	vcc5v0_usb: vcc5v0-usb {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_usb";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		vin-supply = <&vcc5v0_usbdcin>;
+	};
+
+	vcc_1v1_nldo_s3: vcc-1v1-nldo-s3 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_1v1_nldo_s3";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <1100000>;
+		regulator-max-microvolt = <1100000>;
+		vin-supply = <&vcc5v0_sys>;
+	};
+
+	vcc3v0_hub: vcc3v0-hub {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc3v0_hub";
+		regulator-min-microvolt = <3000000>;
+		regulator-max-microvolt = <3000000>;
+		enable-active-high;
+		gpio = <&gpio1 RK_PA4 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&tvi_vcc3v0_hub_en>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	vcc5v0_host: vcc5v0-host {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_host";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		enable-active-high;
+		gpio = <&gpio1 RK_PB2 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&tvi_vcc5v0_host_en>;
+		regulator-always-on;
+		regulator-boot-on;
+		vin-supply = <&vcc5v0_usb>;
+	};
+
+	vcc_camera: vcc-camera {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_camera";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		enable-active-high;
+		gpio = <&gpio0 RK_PC0 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&tvi_camera_pwr>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	vcc_lt9211: vcc-lt9211 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_lt9211";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		enable-active-high;
+		gpio = <&gpio1 RK_PB1 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&tvi_lt9211_pwr_en>;
+		regulator-boot-on;
+	};
+
+	vcc_lvds_panel: vcc-lvds-panel {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_lvds_panel";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		enable-active-high;
+		gpio = <&gpio3 RK_PD5 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&tvi_lvds_panel_en>;
+		regulator-boot-on;
+	};
+
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm14 0 25000 0>;
+		enable-gpios = <&gpio1 RK_PD7 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&tvi_lt9211_bl_en>;
+		brightness-levels = <
+			255 212 212 212 212 212 212 212 212 212 212 211 210 210 209 208
+			208 207 206 206 205 204 204 203 202 202 201 200 200 199 198 198
+			197 196 196 195 194 194 193 192 192 191 190 190 189 188 188 187
+			186 186 185 184 184 183 182 182 181 180 180 179 178 178 177 176
+			176 175 174 174 173 172 172 171 170 170 169 168 168 167 166 166
+			165 164 164 163 162 162 161 160 160 159 158 158 157 156 156 155
+			154 154 153 152 152 151 150 150 149 148 148 147 146 146 145 144
+			144 143 142 141 140 139 138 137 136 135 134 133 132 131 130 129
+			128 127 126 125 124 123 122 121 120 119 118 117 116 115 114 113
+			112 111 110 109 108 107 106 105 104 103 102 101 100  99  98  97
+			 96  95  94  93  92  91  90  89  88  87  86  85  84  83  82  81
+			 80  79  78  77  76  75  74  73  72  71  70  69  68  67  66  65
+			 64  63  62  61  60  59  58  57  56  55  54  53  52  51  50  49
+			 48  47  46  45  44  43  42  41  40  39  38  37  36  35  34  33
+			 32  31  30  29  28  27  26  25  24  23  22  21  20  19  18  17
+			 16  15  14  13  12  11  10   9   8   7   6   5   4   3   2   1
+		>;
+		default-brightness-level = <200>;
+	};
+
+	lvds_panel: panel-lvds {
+		compatible = "panel-lvds";
+		backlight = <&backlight>;
+		data-mapping = "vesa-24";
+		width-mm = <344>;
+		height-mm = <193>;
+		power-supply = <&vcc_lvds_panel>;
+
+		panel-timing {
+			clock-frequency = <148500000>;
+			hactive = <1920>;
+			vactive = <1080>;
+			hfront-porch = <88>;
+			hsync-len = <44>;
+			hback-porch = <148>;
+			vfront-porch = <4>;
+			vsync-len = <5>;
+			vback-porch = <36>;
+			hsync-active = <0>;
+			vsync-active = <0>;
+			de-active = <0>;
+			pixelclk-active = <0>;
+		};
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@0 {
+				reg = <0>;
+				dual-lvds-odd-pixels;
+
+				lvds_panel_in0: endpoint {
+					remote-endpoint = <&lt9211_out0>;
+				};
+			};
+
+			port@1 {
+				reg = <1>;
+				dual-lvds-even-pixels;
+
+				lvds_panel_in1: endpoint {
+					remote-endpoint = <&lt9211_out1>;
+				};
+			};
+		};
+	};
+
+	es8388_sound: es8388-sound {
+		status = "okay";
+		compatible = "rockchip,multicodecs-card";
+		rockchip,card-name = "rockchip-es8388";
+		hp-det-gpio = <&gpio1 RK_PC0 GPIO_ACTIVE_HIGH>;
+		line-in-det-gpio = <&gpio4 RK_PB0 GPIO_ACTIVE_HIGH>;
+		io-channels = <&saradc 3>;
+		io-channel-names = "adc-detect";
+		keyup-threshold-microvolt = <1800000>;
+		poll-interval = <100>;
+		spk-con-gpio = <&gpio4 RK_PC1 GPIO_ACTIVE_HIGH>;
+		hp-con-gpio = <&gpio4 RK_PB5 GPIO_ACTIVE_HIGH>;
+		rockchip,format = "i2s";
+		rockchip,mclk-fs = <256>;
+		rockchip,cpu = <&i2s0_8ch>;
+		rockchip,codec = <&es8388>;
+		rockchip,audio-routing =
+			"Headphone", "LOUT1",
+			"Headphone", "ROUT1",
+			"Speaker", "LOUT2",
+			"Speaker", "ROUT2",
+			"Headphone", "Headphone Power",
+			"Headphone", "Headphone Power",
+			"Speaker", "Speaker Power",
+			"Speaker", "Speaker Power",
+			"LINPUT1", "Main Mic",
+			"LINPUT2", "Main Mic",
+			"RINPUT1", "Headset Mic",
+			"RINPUT2", "Headset Mic";
+		pinctrl-names = "default";
+		pinctrl-0 = <&tvi_audio_det &tvi_hp_con &tvi_spk_con>;
+
+		play-pause-key {
+			label = "playpause";
+			linux,code = <KEY_PLAYPAUSE>;
+			press-threshold-microvolt = <2000>;
+		};
+	};
+
+	hdmi0_sound: hdmi0-sound {
+		status = "okay";
+		compatible = "rockchip,hdmi";
+		rockchip,mclk-fs = <128>;
+		rockchip,card-name = "rockchip-hdmi0";
+		rockchip,cpu = <&i2s5_8ch>;
+		rockchip,codec = <&hdmi0>;
+		rockchip,jack-det;
+	};
+
+	hdmiin_sound: hdmiin-sound {
+		status = "okay";
+		compatible = "rockchip,hdmi";
+		rockchip,mclk-fs = <128>;
+		rockchip,format = "i2s";
+		rockchip,bitclock-master = <&hdmirx_ctrler>;
+		rockchip,frame-master = <&hdmirx_ctrler>;
+		rockchip,card-name = "rockchip,hdmiin";
+		rockchip,cpu = <&i2s7_8ch>;
+		rockchip,codec = <&hdmirx_ctrler 0>;
+		rockchip,jack-det;
+	};
+
+	sdio_pwrseq: sdio-pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		clocks = <&hym8563>;
+		clock-names = "ext_clock";
+		pinctrl-names = "default";
+		pinctrl-0 = <&tvi_wifi_enable_h>;
+		post-power-on-delay-ms = <200>;
+		reset-gpios = <&gpio0 RK_PC4 GPIO_ACTIVE_LOW>;
+	};
+
+	wireless_wlan: wireless-wlan {
+		compatible = "wlan-platdata";
+		wifi_chip_type = "ap6212a";
+		pinctrl-names = "default";
+		pinctrl-0 = <&tvi_wifi_host_wake_irq>;
+		WIFI,host_wake_irq = <&gpio0 RK_PB2 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+	};
+
+	wireless_bluetooth: wireless-bluetooth {
+		compatible = "bluetooth-platdata";
+		clocks = <&hym8563>;
+		clock-names = "ext_clock";
+		uart_rts_gpios = <&gpio4 RK_PC4 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default", "rts_gpio";
+		pinctrl-0 = <&uart9m0_rtsn &tvi_bt_reset_gpio &tvi_bt_wake_gpio &tvi_bt_irq_gpio>;
+		pinctrl-1 = <&tvi_uart9_rts_gpio>;
+		BT,reset_gpio = <&gpio0 RK_PC6 GPIO_ACTIVE_HIGH>;
+		BT,wake_gpio = <&gpio0 RK_PC5 GPIO_ACTIVE_HIGH>;
+		BT,wake_host_irq = <&gpio0 RK_PA0 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+	};
+};
+
+&cpu_l0 {
+	cpu-supply = <&vdd_cpu_lit_s0>;
+	mem-supply = <&vdd_cpu_lit_mem_s0>;
+};
+
+&cpu_b0 {
+	cpu-supply = <&vdd_cpu_big0_s0>;
+	mem-supply = <&vdd_cpu_big0_mem_s0>;
+};
+
+&cpu_b2 {
+	cpu-supply = <&vdd_cpu_big1_s0>;
+	mem-supply = <&vdd_cpu_big1_mem_s0>;
+};
+
+/* TVI2211R places the NPU RK8602 regulator on I2C1, not I2C2. */
+&i2c2 {
+	status = "disabled";
+	/delete-node/ rk8602@42;
+};
+
+&i2c1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c1m2_xfer>;
+	status = "okay";
+
+	tvi_vdd_npu_s0: rk8602@42 {
+		compatible = "rockchip,rk8602";
+		reg = <0x42>;
+		vin-supply = <&vcc5v0_sys>;
+		regulator-compatible = "rk860x-reg";
+		regulator-name = "vdd_npu_s0";
+		regulator-min-microvolt = <550000>;
+		regulator-max-microvolt = <950000>;
+		regulator-ramp-delay = <2300>;
+		rockchip,suspend-voltage-selector = <1>;
+		regulator-boot-on;
+		regulator-always-on;
+
+		regulator-state-mem {
+			regulator-off-in-suspend;
+		};
+	};
+};
+
+&gpu {
+	mali-supply = <&vdd_gpu_s0>;
+	mem-supply = <&vdd_gpu_mem_s0>;
+	status = "okay";
+};
+
+&rknpu {
+	rknpu-supply = <&tvi_vdd_npu_s0>;
+	mem-supply = <&tvi_vdd_npu_s0>;
+	status = "okay";
+};
+
+&rknpu_mmu { status = "okay"; };
+&rga2 { status = "okay"; };
+&rga3_core0 { status = "okay"; };
+&rga3_0_mmu { status = "okay"; };
+&rga3_core1 { status = "okay"; };
+&rga3_1_mmu { status = "okay"; };
+&mpp_srv { status = "okay"; };
+&vdpu { status = "okay"; };
+&vdpu_mmu { status = "okay"; };
+&vepu { status = "okay"; };
+&iep { status = "okay"; };
+&iep_mmu { status = "okay"; };
+&jpegd { status = "okay"; };
+&jpegd_mmu { status = "okay"; };
+&jpege_ccu { status = "okay"; };
+&jpege0 { status = "okay"; };
+&jpege0_mmu { status = "okay"; };
+&jpege1 { status = "okay"; };
+&jpege1_mmu { status = "okay"; };
+&jpege2 { status = "okay"; };
+&jpege2_mmu { status = "okay"; };
+&jpege3 { status = "okay"; };
+&jpege3_mmu { status = "okay"; };
+&rkvdec_ccu { status = "okay"; };
+&rkvdec0 { status = "okay"; };
+&rkvdec0_mmu { status = "okay"; };
+&rkvdec1 { status = "okay"; };
+&rkvdec1_mmu { status = "okay"; };
+&rkvenc_ccu { status = "okay"; };
+&rkvenc0 { status = "okay"; };
+&rkvenc0_mmu { status = "okay"; };
+&rkvenc1 { status = "okay"; };
+&rkvenc1_mmu { status = "okay"; };
+&av1d { status = "okay"; };
+&av1d_mmu { status = "okay"; };
+&rkvtunnel { status = "okay"; };
+&saradc { vref-supply = <&avcc_1v8_s0>; status = "okay"; };
+&tsadc { status = "okay"; };
+
+&sdhci {
+	bus-width = <8>;
+	max-frequency = <200000000>;
+	mmc-hs400-1_8v;
+	mmc-hs400-enhanced-strobe;
+	no-sdio;
+	no-sd;
+	non-removable;
+	status = "okay";
+};
+
+&sdio {
+	max-frequency = <50000000>;
+	no-sd;
+	no-mmc;
+	bus-width = <4>;
+	disable-wp;
+	cap-sd-highspeed;
+	cap-sdio-irq;
+	keep-power-in-suspend;
+	mmc-pwrseq = <&sdio_pwrseq>;
+	non-removable;
+	pinctrl-names = "default";
+	pinctrl-0 = <&sdiom0_pins>;
+	status = "okay";
+};
+
+&uart9 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart9m0_xfer &uart9m0_ctsn>;
+	status = "okay";
+};
+
+&gmac1 {
+	phy-mode = "rgmii-rxid";
+	clock_in_out = "input";
+	snps,reset-gpio = <&gpio3 RK_PB7 GPIO_ACTIVE_LOW>;
+	snps,reset-active-low;
+	snps,reset-delays-us = <0 20000 100000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&gmac1_miim
+		     &gmac1_tx_bus2
+		     &gmac1_rx_bus2
+		     &gmac1_rgmii_clk
+		     &gmac1_rgmii_bus
+		     &gmac1_clkinout>;
+	tx_delay = <0x43>;
+	phy-handle = <&rgmii_phy1>;
+	status = "okay";
+};
+
+&mdio1 {
+	status = "okay";
+
+	rgmii_phy1: phy@1 {
+		compatible = "ethernet-phy-ieee802.3-c22";
+		reg = <1>;
+		motorcomm,clk-out-frequency-hz = <125000000>;
+		motorcomm,keep-pll-enabled;
+		motorcomm,auto-sleep-disabled;
+	};
+};
+
+/* I2C3: LT6911UXC (VGA-IN HDMI-to-CSI2 @ 0x2b) + HYM8563 RTC @ 0x51 */
+&i2c3 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c3m2_xfer>;
+	status = "okay";
+
+	lt6911uxc: lt6911uxc@2b {
+		compatible = "lontium,lt6911uxc";
+		reg = <0x2b>;
+		status = "okay";
+		clocks = <&ext_cam_clk>;
+		clock-names = "xvclk";
+		interrupt-parent = <&gpio4>;
+		interrupts = <RK_PA2 IRQ_TYPE_EDGE_RISING>;
+		power-gpios = <&gpio4 RK_PB6 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio4 RK_PB2 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&tvi_lt6911uxc_gpios>;
+		rockchip,camera-module-index = <1>;
+		rockchip,camera-module-facing = "back";
+		rockchip,camera-module-name = "lt6911uxc";
+		rockchip,camera-module-lens-name = "NC";
+
+		port {
+			lt6911uxc_out: endpoint {
+				remote-endpoint = <&csi_dphy3_in_lt6911>;
+				data-lanes = <1 2 3 4>;
+			};
+		};
+	};
+
+	hym8563: hym8563@51 {
+		compatible = "haoyu,hym8563";
+		reg = <0x51>;
+		#clock-cells = <0>;
+		clock-frequency = <32768>;
+		clock-output-names = "hym8563";
+		pinctrl-names = "default";
+		pinctrl-0 = <&tvi_hym8563_int>;
+		interrupt-parent = <&gpio0>;
+		interrupts = <RK_PB0 IRQ_TYPE_LEVEL_LOW>;
+		wakeup-source;
+	};
+};
+
+&csi2_dphy0_hw { status = "okay"; };
+&csi2_dphy1_hw { status = "okay"; };
+
+&csi2_dphy3 {
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			reg = <0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			csi_dphy3_in_lt6911: endpoint@1 {
+				reg = <1>;
+				remote-endpoint = <&lt6911uxc_out>;
+				data-lanes = <1 2 3 4>;
+			};
+		};
+
+		port@1 {
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			csi_dphy3_out: endpoint@0 {
+				reg = <0>;
+				remote-endpoint = <&mipi4_csi2_input>;
+			};
+		};
+	};
+};
+
+&mipi4_csi2_hw { status = "okay"; };
+
+&mipi4_csi2 {
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			reg = <0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			mipi4_csi2_input: endpoint@1 {
+				reg = <1>;
+				remote-endpoint = <&csi_dphy3_out>;
+			};
+		};
+
+		port@1 {
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			mipi4_csi2_output: endpoint@0 {
+				reg = <0>;
+				remote-endpoint = <&cif_mipi_in4>;
+			};
+		};
+	};
+};
+
+&rkcif { status = "okay"; };
+&rkcif_mmu { status = "okay"; };
+
+&rkcif_mipi_lvds4 {
+	status = "okay";
+
+	port {
+		cif_mipi_in4: endpoint {
+			remote-endpoint = <&mipi4_csi2_output>;
+		};
+	};
+};
+
+/* I2C6: MS9282 VGA-to-HDMI converter @ 0x49 */
+&i2c6 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c6m0_xfer>;
+	status = "okay";
+
+	ms9282: ms9282@49 {
+		compatible = "macrosilicon,ms9282";
+		reg = <0x49>;
+		reset-gpios = <&gpio3 RK_PC7 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&tvi_ms9282_gpio>;
+		status = "okay";
+	};
+};
+
+/* I2C7: ES8388 audio codec @ 0x11 + LT9211 DSI-to-LVDS bridge @ 0x2d */
+&i2c7 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c7m0_xfer>;
+	status = "okay";
+
+	es8388: es8388@11 {
+		status = "okay";
+		#sound-dai-cells = <0>;
+		compatible = "everest,es8323";
+		reg = <0x11>;
+		clocks = <&mclkout_i2s0>;
+		clock-names = "mclk";
+		assigned-clocks = <&mclkout_i2s0>;
+		assigned-clock-rates = <12288000>;
+	};
+
+	lt9211: bridge@2d {
+		compatible = "lontium,lt9211";
+		reg = <0x2d>;
+		vccio-supply = <&vcc_lt9211>;
+		reset-gpios = <&gpio1 RK_PA7 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&tvi_lt9211_reset_pin>;
+		status = "okay";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@0 {
+				reg = <0>;
+
+				lt9211_in: endpoint {
+					data-lanes = <1 2 3 4>;
+					remote-endpoint = <&dsi1_out_lt9211>;
+				};
+			};
+
+			port@2 {
+				reg = <2>;
+
+				lt9211_out0: endpoint {
+					remote-endpoint = <&lvds_panel_in0>;
+				};
+			};
+
+			port@3 {
+				reg = <3>;
+
+				lt9211_out1: endpoint {
+					remote-endpoint = <&lvds_panel_in1>;
+				};
+			};
+		};
+	};
+};
+
+&i2s0_8ch {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2s0_lrck &i2s0_mclk &i2s0_sclk &i2s0_sdi0 &i2s0_sdo0>;
+	status = "okay";
+};
+
+&i2s5_8ch { status = "okay"; };
+&i2s7_8ch { status = "okay"; };
+
+&vop {
+	status = "okay";
+	vop-supply = <&vdd_log_s0>;
+};
+
+&vop_mmu { status = "okay"; };
+
+&vp0 {
+	rockchip,plane-mask = <(1 << ROCKCHIP_VOP2_CLUSTER0 | 1 << ROCKCHIP_VOP2_ESMART0)>;
+	rockchip,primary-plane = <ROCKCHIP_VOP2_ESMART0>;
+};
+
+&vp1 {
+	rockchip,plane-mask = <(1 << ROCKCHIP_VOP2_CLUSTER1 | 1 << ROCKCHIP_VOP2_ESMART1)>;
+	rockchip,primary-plane = <ROCKCHIP_VOP2_ESMART1>;
+};
+
+&vp2 {
+	rockchip,plane-mask = <(1 << ROCKCHIP_VOP2_CLUSTER2 | 1 << ROCKCHIP_VOP2_ESMART2)>;
+	rockchip,primary-plane = <ROCKCHIP_VOP2_ESMART2>;
+};
+
+&vp3 {
+	rockchip,plane-mask = <(1 << ROCKCHIP_VOP2_CLUSTER3 | 1 << ROCKCHIP_VOP2_ESMART3)>;
+	rockchip,primary-plane = <ROCKCHIP_VOP2_ESMART3>;
+};
+
+&hdptxphy_hdmi0 { status = "okay"; };
+
+&hdmi0 {
+	enable-gpios = <&gpio4 RK_PB1 GPIO_ACTIVE_HIGH>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&hdmim0_tx0_hpd &hdmim0_tx0_scl &hdmim0_tx0_sda>;
+	status = "okay";
+};
+
+&hdmi0_in_vp0 { status = "okay"; };
+&route_hdmi0 { status = "okay"; };
+
+&dsi1 {
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@1 {
+			reg = <1>;
+
+			dsi1_out_lt9211: endpoint {
+				remote-endpoint = <&lt9211_in>;
+			};
+		};
+	};
+};
+
+&dsi1_in_vp2 { status = "disabled"; };
+&dsi1_in_vp3 { status = "okay"; };
+&route_dsi1 {
+	status = "okay";
+	connect = <&vp3_out_dsi1>;
+};
+
+&pwm14 {
+	pinctrl-names = "active";
+	pinctrl-0 = <&pwm14m2_pins>;
+	status = "okay";
+};
+
+&hdmirx_ctrler {
+	#sound-dai-cells = <1>;
+	hpd-trigger-level = <1>;
+	hdmirx-det-gpios = <&gpio1 RK_PD5 GPIO_ACTIVE_LOW>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&hdmim1_rx_cec
+		     &hdmim1_rx_hpdin
+		     &hdmim1_rx_scl
+		     &hdmim1_rx_sda
+		     &tvi_hdmirx_det>;
+	status = "okay";
+};
+
+/* SATA0 + USB 2.0 / 3.0 (USB0 in OTG mode for Android ADB + USB hosts) */
+&combphy0_ps { status = "okay"; };
+&sata0 { status = "okay"; };
+&combphy2_psu { status = "okay"; };
+
+&u2phy0 { status = "okay"; };
+&u2phy0_otg {
+	rockchip,typec-vbus-det;
+	status = "okay";
+};
+&u2phy1 { status = "okay"; };
+&u2phy1_otg {
+	phy-supply = <&vcc5v0_host>;
+	status = "okay";
+};
+&u2phy2 { status = "okay"; };
+&u2phy2_host {
+	phy-supply = <&vcc5v0_host>;
+	status = "okay";
+};
+&u2phy3 { status = "okay"; };
+&u2phy3_host {
+	phy-supply = <&vcc5v0_host>;
+	status = "okay";
+};
+
+&usbdp_phy0 { status = "okay"; };
+&usbdp_phy0_u3 { status = "okay"; };
+&usbdp_phy1 { status = "okay"; };
+&usbdp_phy1_u3 { status = "okay"; };
+
+&usbdrd3_0 { status = "okay"; };
+&usbdrd_dwc3_0 {
+	dr_mode = "otg";
+	status = "okay";
+};
+&usbdrd3_1 { status = "okay"; };
+&usbdrd_dwc3_1 {
+	dr_mode = "host";
+	status = "okay";
+};
+&usbhost3_0 { status = "okay"; };
+&usbhost_dwc3_0 { status = "okay"; };
+&usb_host0_ehci { status = "okay"; };
+&usb_host0_ohci { status = "okay"; };
+&usb_host1_ehci { status = "okay"; };
+&usb_host1_ohci { status = "okay"; };
+
+&spi4 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&spi4m2_pins &spi4m2_cs0>;
+	status = "okay";
+
+	spidev@0 {
+		compatible = "rockchip,spidev";
+		reg = <0>;
+		spi-cpol;
+		spi-cpha;
+		spi-max-frequency = <5000000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&tvi_crypto_wake>;
+		status = "okay";
+	};
+};
+
+&pinctrl {
+	tvi2211r {
+		tvi_audio_det: tvi-audio-det {
+			rockchip,pins =
+				<1 RK_PC0 RK_FUNC_GPIO &pcfg_pull_none>,
+				<4 RK_PB0 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+
+		tvi_hp_con: tvi-hp-con {
+			rockchip,pins = <4 RK_PB5 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		tvi_spk_con: tvi-spk-con {
+			rockchip,pins = <4 RK_PC1 RK_FUNC_GPIO &pcfg_pull_down>;
+		};
+
+		tvi_camera_pwr: tvi-camera-pwr {
+			rockchip,pins = <0 RK_PC0 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		tvi_crypto_wake: tvi-crypto-wake {
+			rockchip,pins = <1 RK_PC1 RK_FUNC_GPIO &pcfg_pull_down>;
+		};
+
+		tvi_hdmirx_det: tvi-hdmirx-det {
+			rockchip,pins = <1 RK_PD5 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+
+		tvi_hym8563_int: tvi-hym8563-int {
+			rockchip,pins = <0 RK_PB0 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+
+		tvi_key_gpios: tvi-key-gpios {
+			rockchip,pins =
+				<3 RK_PC4 RK_FUNC_GPIO &pcfg_pull_up>,
+				<3 RK_PC5 RK_FUNC_GPIO &pcfg_pull_up>,
+				<3 RK_PC6 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+
+		tvi_led_gpio: tvi-led-gpio {
+			rockchip,pins = <3 RK_PD0 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+
+		tvi_lt6911uxc_gpios: tvi-lt6911uxc-gpios {
+			rockchip,pins =
+				<4 RK_PA2 RK_FUNC_GPIO &pcfg_pull_down>,
+				<4 RK_PB2 RK_FUNC_GPIO &pcfg_pull_none>,
+				<4 RK_PB4 RK_FUNC_GPIO &pcfg_pull_none>,
+				<4 RK_PB6 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		tvi_lt9211_reset_pin: tvi-lt9211-reset-pin {
+			rockchip,pins = <1 RK_PA7 RK_FUNC_GPIO &pcfg_pull_down>;
+		};
+
+		tvi_lt9211_pwr_en: tvi-lt9211-pwr-en {
+			rockchip,pins = <1 RK_PB1 RK_FUNC_GPIO &pcfg_pull_down>;
+		};
+
+		tvi_lt9211_bl_en: tvi-lt9211-bl-en {
+			rockchip,pins = <1 RK_PD7 RK_FUNC_GPIO &pcfg_pull_down>;
+		};
+
+		tvi_lvds_panel_en: tvi-lvds-panel-en {
+			rockchip,pins = <3 RK_PD5 RK_FUNC_GPIO &pcfg_pull_down>;
+		};
+
+		tvi_ms9282_gpio: tvi-ms9282-gpio {
+			rockchip,pins = <3 RK_PC7 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+
+		tvi_wifi_enable_h: tvi-wifi-enable-h {
+			rockchip,pins = <0 RK_PC4 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+
+		tvi_wifi_host_wake_irq: tvi-wifi-host-wake-irq {
+			rockchip,pins = <0 RK_PB2 RK_FUNC_GPIO &pcfg_pull_down>;
+		};
+
+		tvi_bt_reset_gpio: tvi-bt-reset-gpio {
+			rockchip,pins = <0 RK_PC6 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		tvi_bt_wake_gpio: tvi-bt-wake-gpio {
+			rockchip,pins = <0 RK_PC5 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		tvi_bt_irq_gpio: tvi-bt-irq-gpio {
+			rockchip,pins = <0 RK_PA0 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		tvi_uart9_rts_gpio: tvi-uart9-rts-gpio {
+			rockchip,pins = <4 RK_PC4 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		tvi_vcc3v0_hub_en: tvi-vcc3v0-hub-en {
+			rockchip,pins = <1 RK_PA4 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		tvi_vcc5v0_host_en: tvi-vcc5v0-host-en {
+			rockchip,pins = <1 RK_PB2 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+};
