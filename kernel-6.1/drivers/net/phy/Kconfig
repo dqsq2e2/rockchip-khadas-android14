@@ -297,6 +297,13 @@ config REALTEK_PHY
 	help
 	  Supports the Realtek 821x PHY.
 
+config SEAVO_CB_A01_A_PHY_LED
+	tristate "SEAVO CB-A01-A RTL8211F RJ45 LED setup"
+	depends on REALTEK_PHY && OF
+	help
+	  Configure factory RTL8211F RJ45 link/activity LED registers on
+	  the SEAVO CB-A01-A board.
+
 config RENESAS_PHY
 	tristate "Renesas PHYs"
 	help

@@ -1,0 +1,811 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * SEAVO CB-A01-A (PCB-S712 / S723 RK3588) Android 14 / Linux 6.1 BSP device tree.
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/clock/rk3588-cru.h>
+#include <dt-bindings/display/drm_mipi_dsi.h>
+#include <dt-bindings/display/media-bus-format.h>
+#include <dt-bindings/display/rockchip_vop.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/leds/common.h>
+#include <dt-bindings/phy/phy-snps-pcie3.h>
+#include <dt-bindings/pinctrl/rockchip.h>
+#include <dt-bindings/pwm/pwm.h>
+#include <dt-bindings/soc/rockchip,vop2.h>
+#include "rk3588.dtsi"
+#include "rk3588-rk806-single.dtsi"
+#include "rk3588-android.dtsi"
+
+/ {
+	model = "SEAVO CB-A01-A";
+	compatible = "seavo,cb-a01-a", "rockchip,rk3588";
+
+	aliases {
+		ethernet0 = &gmac0;
+		ethernet1 = &gmac1;
+		mmc0 = &sdhci;
+		mmc1 = &sdmmc;
+		rtc0 = &rtc_pcf8563;
+		serial0 = &uart0;
+		serial1 = &uart1;
+		serial2 = &uart2;
+		serial3 = &uart3;
+		serial4 = &uart4;
+		serial5 = &uart7;
+		serial6 = &uart9;
+		can0 = &can1;
+		can1 = &can2;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		cma {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0x0 (256 * 0x100000)>;
+			linux,cma-default;
+		};
+	};
+
+	adc_keys: adc-keys {
+		compatible = "adc-keys";
+		io-channels = <&saradc 1>;
+		io-channel-names = "buttons";
+		keyup-threshold-microvolt = <1800000>;
+		poll-interval = <100>;
+
+		vol-up-key {
+			label = "volume up";
+			linux,code = <KEY_VOLUMEUP>;
+			press-threshold-microvolt = <17000>;
+		};
+
+		vol-down-key {
+			label = "volume down";
+			linux,code = <KEY_VOLUMEDOWN>;
+			press-threshold-microvolt = <417000>;
+		};
+
+		menu-key {
+			label = "menu";
+			linux,code = <KEY_MENU>;
+			press-threshold-microvolt = <890000>;
+		};
+
+		back-key {
+			label = "back";
+			linux,code = <KEY_BACK>;
+			press-threshold-microvolt = <1235000>;
+		};
+	};
+
+	vcc12v_dcin: vcc12v-dcin {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc12v_dcin";
+		regulator-min-microvolt = <12000000>;
+		regulator-max-microvolt = <12000000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	vcc5v0_sys: vcc5v0-sys {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_sys";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		regulator-always-on;
+		regulator-boot-on;
+		vin-supply = <&vcc12v_dcin>;
+	};
+
+	vcc5v0_usbdcin: vcc5v0-usbdcin {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_usbdcin";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		regulator-always-on;
+		regulator-boot-on;
+		vin-supply = <&vcc12v_dcin>;
+	};
+
+	vcc5v0_usb: vcc5v0-usb {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_usb";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&gpio1 RK_PC0 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		regulator-always-on;
+		vin-supply = <&vcc5v0_usbdcin>;
+	};
+
+	/*
+	 * OTG0 VBUS (GPIO1_PA6) is controlled dynamically by u2phy0_otg so that
+	 * connecting a host PC switches fc000000.usb into USB3 ADB device mode,
+	 * while attaching a USB device via OTG enables 5V VBUS host mode.
+	 */
+	vcc5v0_otg: vcc5v0-otg {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_otg";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&gpio1 RK_PA6 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		pinctrl-names = "default";
+		pinctrl-0 = <&vcc5v0_otg_en>;
+		vin-supply = <&vcc5v0_sys>;
+	};
+
+	vcc_1v1_nldo_s3: vcc-1v1-nldo-s3 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_1v1_nldo_s3";
+		regulator-min-microvolt = <1100000>;
+		regulator-max-microvolt = <1100000>;
+		regulator-always-on;
+		regulator-boot-on;
+		vin-supply = <&vcc5v0_sys>;
+	};
+
+	vcc_3v3_sd_s0: vcc-3v3-sd-s0 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_3v3_sd_s0";
+		gpio = <&gpio0 RK_PD3 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		pinctrl-names = "default";
+		pinctrl-0 = <&sd_s0_pwr>;
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-boot-on;
+		regulator-always-on;
+		vin-supply = <&vcc_3v3_s3>;
+	};
+
+	lvds_power: regulator-lvds-enable {
+		compatible = "regulator-fixed";
+		regulator-name = "lvds-converter-enable";
+		gpio = <&gpio4 RK_PA7 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <120000>;
+	};
+
+	lvds_backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm5 0 25000 0>;
+		enable-gpios = <&gpio1 RK_PA4 GPIO_ACTIVE_HIGH>;
+		brightness-levels = <
+			  0  20  20  21  21  22  22  23
+			 23  24  24  25  25  26  26  27
+			 27  28  28  29  29  30  30  31
+			 31  32  32  33  33  34  34  35
+			 35  36  36  37  37  38  38  39
+			 40  41  42  43  44  45  46  47
+			 48  49  50  51  52  53  54  55
+			 56  57  58  59  60  61  62  63
+			 64  65  66  67  68  69  70  71
+			 72  73  74  75  76  77  78  79
+			 80  81  82  83  84  85  86  87
+			 88  89  90  91  92  93  94  95
+			 96  97  98  99 100 101 102 103
+			104 105 106 107 108 109 110 111
+			112 113 114 115 116 117 118 119
+			120 121 122 123 124 125 126 127
+			128 129 130 131 132 133 134 135
+			136 137 138 139 140 141 142 143
+			144 145 146 147 148 149 150 151
+			152 153 154 155 156 157 158 159
+			160 161 162 163 164 165 166 167
+			168 169 170 171 172 173 174 175
+			176 177 178 179 180 181 182 183
+			184 185 186 187 188 189 190 191
+			192 193 194 195 196 197 198 199
+			200 201 202 203 204 205 206 207
+			208 209 210 211 212 213 214 215
+			216 217 218 219 220 221 222 223
+			224 225 226 227 228 229 230 231
+			232 233 234 235 236 237 238 239
+			240 241 242 243 244 245 246 247
+			248 249 250 251 252 253 254 255
+		>;
+		default-brightness-level = <204>;
+		status = "okay";
+	};
+
+	panel_edp1: panel-edp1 {
+		compatible = "simple-panel";
+		power-supply = <&lvds_power>;
+		enable-gpios = <&gpio1 RK_PA0 GPIO_ACTIVE_HIGH>;
+		backlight = <&lvds_backlight>;
+		bus-format = <MEDIA_BUS_FMT_RGB888_1X24>;
+		bpc = <8>;
+		prepare-delay-ms = <120>;
+		enable-delay-ms = <120>;
+		unprepare-delay-ms = <120>;
+		disable-delay-ms = <120>;
+
+		panel-timing {
+			clock-frequency = <56120000>;
+			hactive = <1024>;
+			hfront-porch = <80>;
+			hsync-len = <32>;
+			hback-porch = <48>;
+			hsync-active = <0>;
+			vactive = <768>;
+			vfront-porch = <3>;
+			vsync-len = <4>;
+			vback-porch = <15>;
+			vsync-active = <0>;
+			de-active = <0>;
+			pixelclk-active = <0>;
+		};
+
+		port {
+			lvds_in: endpoint {
+				remote-endpoint = <&edp1_out>;
+			};
+		};
+	};
+
+	es8316_sound: es8316-sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,name = "rockchip,es8316-codec";
+		simple-audio-card,mclk-fs = <256>;
+		status = "okay";
+
+		simple-audio-card,cpu {
+			sound-dai = <&i2s0_8ch>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&es8316>;
+		};
+	};
+
+	hdmi0_sound: hdmi0-sound {
+		compatible = "rockchip,hdmi";
+		rockchip,mclk-fs = <128>;
+		rockchip,card-name = "rockchip-hdmi0";
+		rockchip,cpu = <&i2s5_8ch>;
+		rockchip,codec = <&hdmi0>;
+		rockchip,jack-det;
+		status = "okay";
+	};
+
+	gpio_leds: gpio-leds {
+		compatible = "gpio-leds";
+
+		led-storage0 {
+			label = "seavo:storage0";
+			gpios = <&gpio1 RK_PB3 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "activity";
+		};
+
+		led-storage1 {
+			label = "seavo:storage1";
+			gpios = <&gpio1 RK_PA1 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "activity";
+		};
+	};
+
+	/*
+	 * Declare onboard RTL8821CU USB Wi-Fi/BT combo module (0bda:c820) so
+	 * Rockchip Android Wi-Fi and Bluetooth HALs consistently resolve
+	 * wifi_chip_type = "RTL8821CU" via /sys/class/rkwifi/chip.
+	 */
+	wireless_wlan: wireless-wlan {
+		compatible = "wlan-platdata";
+		wifi_chip_type = "RTL8821CU";
+		keep_wifi_power_on;
+		status = "okay";
+	};
+};
+
+&wdt { status = "disabled"; };
+
+&cpu_l0 {
+	cpu-supply = <&vdd_cpu_lit_s0>;
+	mem-supply = <&vdd_cpu_lit_mem_s0>;
+};
+
+&cpu_b0 {
+	cpu-supply = <&vdd_cpu_big0_s0>;
+	mem-supply = <&vdd_cpu_big0_mem_s0>;
+};
+
+&cpu_b2 {
+	cpu-supply = <&vdd_cpu_big1_s0>;
+	mem-supply = <&vdd_cpu_big1_mem_s0>;
+};
+
+&gpu {
+	mali-supply = <&vdd_gpu_s0>;
+	mem-supply = <&vdd_gpu_mem_s0>;
+	status = "okay";
+};
+
+&rknpu {
+	rknpu-supply = <&vdd_npu_s0>;
+	mem-supply = <&vdd_npu_mem_s0>;
+	status = "okay";
+};
+
+&rknpu_mmu { status = "okay"; };
+&rga2 { status = "okay"; };
+&rga3_core0 { status = "okay"; };
+&rga3_0_mmu { status = "okay"; };
+&rga3_core1 { status = "okay"; };
+&rga3_1_mmu { status = "okay"; };
+&mpp_srv { status = "okay"; };
+&vdpu { status = "okay"; };
+&vdpu_mmu { status = "okay"; };
+&vepu { status = "okay"; };
+&iep { status = "okay"; };
+&iep_mmu { status = "okay"; };
+&jpegd { status = "okay"; };
+&jpegd_mmu { status = "okay"; };
+&jpege_ccu { status = "okay"; };
+&jpege0 { status = "okay"; };
+&jpege0_mmu { status = "okay"; };
+&jpege1 { status = "okay"; };
+&jpege1_mmu { status = "okay"; };
+&jpege2 { status = "okay"; };
+&jpege2_mmu { status = "okay"; };
+&jpege3 { status = "okay"; };
+&jpege3_mmu { status = "okay"; };
+&rkvdec_ccu { status = "okay"; };
+&rkvdec0 { status = "okay"; };
+&rkvdec0_mmu { status = "okay"; };
+&rkvdec1 { status = "okay"; };
+&rkvdec1_mmu { status = "okay"; };
+&rkvenc_ccu { status = "okay"; };
+&rkvenc0 {
+	venc-supply = <&vdd_vdenc_s0>;
+	mem-supply = <&vdd_vdenc_mem_s0>;
+	status = "okay";
+};
+&rkvenc0_mmu { status = "okay"; };
+&rkvenc1 {
+	venc-supply = <&vdd_vdenc_s0>;
+	mem-supply = <&vdd_vdenc_mem_s0>;
+	status = "okay";
+};
+&rkvenc1_mmu { status = "okay"; };
+&av1d { status = "okay"; };
+&av1d_mmu { status = "okay"; };
+&rkvtunnel { status = "okay"; };
+
+&saradc {
+	vref-supply = <&avcc_1v8_s0>;
+	status = "okay";
+};
+
+&tsadc { status = "okay"; };
+
+&i2c1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c1m2_xfer>;
+	status = "okay";
+
+	es8316: es8316@10 {
+		compatible = "everest,es8316";
+		reg = <0x10>;
+		#sound-dai-cells = <0>;
+		clocks = <&mclkout_i2s0>;
+		clock-names = "mclk";
+		assigned-clocks = <&mclkout_i2s0>;
+		assigned-clock-rates = <12288000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&i2s0_mclk>;
+		spk-con-gpio = <&tca9554 4 GPIO_ACTIVE_LOW>;
+		status = "okay";
+	};
+};
+
+&i2c2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c2m0_xfer>;
+	status = "okay";
+};
+
+&i2c4 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c4m2_xfer>;
+	status = "okay";
+
+	eeprom@53 {
+		compatible = "atmel,24c02";
+		reg = <0x53>;
+		read-only;
+	};
+
+	tca9554: gpio@38 {
+		compatible = "ti,tca9554";
+		reg = <0x38>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		status = "okay";
+
+		ch7511-mode-hog {
+			gpio-hog;
+			gpios = <0 GPIO_ACTIVE_HIGH>, <1 GPIO_ACTIVE_HIGH>,
+				<2 GPIO_ACTIVE_HIGH>, <3 GPIO_ACTIVE_HIGH>;
+			output-low;
+			line-name = "ch7511-mode";
+		};
+	};
+};
+
+&i2c6 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c6m0_xfer>;
+	status = "okay";
+
+	rtc_pcf8563: rtc@51 {
+		compatible = "nxp,pcf8563";
+		reg = <0x51>;
+	};
+};
+
+&i2c7 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c7m2_xfer>;
+	status = "okay";
+};
+
+&i2s0_8ch {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2s0_lrck &i2s0_sclk &i2s0_sdi0 &i2s0_sdo0>;
+	rockchip,clk-trcm = <1>;
+	status = "okay";
+};
+
+&i2s5_8ch { status = "okay"; };
+
+&display_subsystem {
+	clocks = <&hdptxphy_hdmi0>;
+	clock-names = "hdmi0_phy_pll";
+};
+
+&vop {
+	status = "okay";
+	vop-supply = <&vdd_log_s0>;
+};
+
+&vop_mmu { status = "okay"; };
+
+&vp0 {
+	rockchip,plane-mask = <(1 << ROCKCHIP_VOP2_CLUSTER0 | 1 << ROCKCHIP_VOP2_ESMART0 |
+				1 << ROCKCHIP_VOP2_CLUSTER1)>;
+	rockchip,primary-plane = <ROCKCHIP_VOP2_ESMART0>;
+};
+
+&vp1 {
+	rockchip,plane-mask = <(1 << ROCKCHIP_VOP2_CLUSTER2 | 1 << ROCKCHIP_VOP2_ESMART1 |
+				1 << ROCKCHIP_VOP2_ESMART2)>;
+	rockchip,primary-plane = <ROCKCHIP_VOP2_ESMART1>;
+};
+
+&vp2 {
+	/* Parent DCLK_VOP2_SRC to PLL_GPLL (1188 MHz / 8 = 148.5 MHz exact) instead of unconfigured PLL_V0PLL. */
+	assigned-clocks = <&cru DCLK_VOP2_SRC>;
+	assigned-clock-parents = <&cru PLL_GPLL>;
+	rockchip,plane-mask = <(1 << ROCKCHIP_VOP2_CLUSTER3 | 1 << ROCKCHIP_VOP2_ESMART3)>;
+	rockchip,primary-plane = <ROCKCHIP_VOP2_ESMART3>;
+};
+
+&vp3 { status = "disabled"; };
+
+/* HDMI1 (native HDMI0 via VP0, with CEC and I2S5 audio) */
+&hdptxphy_hdmi0 { status = "okay"; };
+
+&hdmi0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&hdmim0_tx0_cec &hdmim0_tx0_hpd &hdmim0_tx0_scl &hdmim0_tx0_sda>;
+	cec-enable;
+	status = "okay";
+};
+
+&hdmi0_in_vp0 { status = "okay"; };
+&hdmi0_in_vp1 { status = "disabled"; };
+&hdmi0_in_vp2 { status = "disabled"; };
+&route_hdmi0 { status = "okay"; };
+
+/* HDMI2 (VP2 -> DSI1 -> onboard LT9611 fixed 1080p60 bridge) */
+&mipidcphy1 { status = "okay"; };
+
+&dsi1 {
+	/* Lock DSI1 to GPLL 396 MHz so FIFO does not stall after standalone mainline U-Boot boot. */
+	assigned-clocks = <&cru CLK_DSIHOST1>;
+	assigned-clock-parents = <&cru PLL_GPLL>;
+	assigned-clock-rates = <396000000>;
+	status = "okay";
+
+	panel-dsi1@0 {
+		compatible = "simple-panel-dsi";
+		reg = <0>;
+		dsi,flags = <(MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST |
+			      MIPI_DSI_MODE_EOT_PACKET | MIPI_DSI_MODE_LPM)>;
+		dsi,format = <MIPI_DSI_FMT_RGB888>;
+		dsi,lanes = <4>;
+		bus-format = <MEDIA_BUS_FMT_RGB888_1X24>;
+		bpc = <8>;
+		reset-delay-ms = <120>;
+		enable-delay-ms = <120>;
+		prepare-delay-ms = <120>;
+		unprepare-delay-ms = <120>;
+		disable-delay-ms = <120>;
+		panel-init-sequence = [05 00 01 29];
+		panel-exit-sequence = [05 00 01 28 05 00 01 10];
+
+		panel-timing {
+			clock-frequency = <148500000>;
+			hactive = <1920>;
+			vactive = <1080>;
+			hback-porch = <148>;
+			hfront-porch = <88>;
+			vback-porch = <36>;
+			vfront-porch = <4>;
+			hsync-len = <44>;
+			vsync-len = <5>;
+			hsync-active = <0>;
+			vsync-active = <0>;
+			de-active = <0>;
+			pixelclk-active = <0>;
+		};
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@0 {
+				reg = <0>;
+				panel_in_dsi1: endpoint {
+					remote-endpoint = <&dsi1_out_panel>;
+				};
+			};
+		};
+	};
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@1 {
+			reg = <1>;
+			dsi1_out_panel: endpoint {
+				remote-endpoint = <&panel_in_dsi1>;
+			};
+		};
+	};
+};
+
+&dsi1_in_vp2 { status = "okay"; };
+&dsi1_in_vp3 { status = "disabled"; };
+&route_dsi1 {
+	status = "okay";
+	connect = <&vp2_out_dsi1>;
+};
+
+/* LVDS (VP1 -> eDP1 -> CH7511 -> LVDS + PWM5 backlight) */
+&hdptxphy1 { status = "okay"; };
+
+&edp1 {
+	force-hpd;
+	status = "okay";
+};
+
+&edp1_in_vp0 { status = "disabled"; };
+&edp1_in_vp1 { status = "okay"; };
+&edp1_in_vp2 { status = "disabled"; };
+&edp1_out { remote-endpoint = <&lvds_in>; };
+&route_edp1 {
+	status = "okay";
+	connect = <&vp1_out_edp1>;
+};
+
+&pwm5 {
+	pinctrl-names = "active";
+	pinctrl-0 = <&pwm5m1_pins>;
+	status = "okay";
+};
+
+/* Dual external Gigabit Ethernet (RTL8211F) */
+&gmac0 {
+	phy-mode = "rgmii";
+	clock_in_out = "output";
+	snps,reset-gpio = <&gpio3 RK_PC1 GPIO_ACTIVE_LOW>;
+	snps,reset-active-low;
+	snps,reset-delays-us = <0 20000 100000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&gmac0_miim &gmac0_tx_bus2 &gmac0_rx_bus2
+		     &gmac0_rgmii_clk &gmac0_rgmii_bus>;
+	tx_delay = <0x40>;
+	rx_delay = <0x38>;
+	phy-handle = <&rgmii_phy0>;
+	status = "okay";
+};
+
+&gmac1 {
+	phy-mode = "rgmii";
+	clock_in_out = "output";
+	snps,reset-gpio = <&gpio4 RK_PA2 GPIO_ACTIVE_LOW>;
+	snps,reset-active-low;
+	snps,reset-delays-us = <0 20000 100000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&gmac1_miim &gmac1_tx_bus2 &gmac1_rx_bus2
+		     &gmac1_rgmii_clk &gmac1_rgmii_bus>;
+	tx_delay = <0x44>;
+	rx_delay = <0x35>;
+	phy-handle = <&rgmii_phy1>;
+	status = "okay";
+};
+
+&mdio0 {
+	status = "okay";
+
+	rgmii_phy0: phy@1 {
+		compatible = "ethernet-phy-ieee802.3-c22";
+		reg = <1>;
+	};
+};
+
+&mdio1 {
+	status = "okay";
+
+	rgmii_phy1: phy@1 {
+		compatible = "ethernet-phy-ieee802.3-c22";
+		reg = <1>;
+	};
+};
+
+/* Onboard board-level power/release GPIOs matching factory seavo_gpio */
+&gpio1 {
+	wifi-enable-hog {
+		gpio-hog;
+		gpios = <RK_PA2 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "wifi-bt-enable";
+	};
+};
+
+&gpio3 {
+	rs232-enable-hog {
+		gpio-hog;
+		gpios = <RK_PB2 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "rs232-enable";
+	};
+};
+
+&gpio4 {
+	pcie-release-hog {
+		gpio-hog;
+		gpios = <RK_PB0 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "nvme-lan3-and-4g-release";
+	};
+};
+
+/* PCIe: M.2 Key-M NVMe (Gen3 x4 aggregation) + LAN3 RTL8168h (Gen2 x1) */
+&combphy0_ps { status = "okay"; };
+&pcie2x1l2 { status = "okay"; };
+
+&pcie30phy {
+	rockchip,pcie30-phymode = <PHY_MODE_PCIE_AGGREGATION>;
+	status = "okay";
+};
+
+&pcie3x4 {
+	num-lanes = <4>;
+	max-link-speed = <3>;
+	status = "okay";
+};
+
+/* eMMC locked to HS200 for rock-solid reliability on CB-A01-A */
+&sdhci {
+	bus-width = <8>;
+	max-frequency = <200000000>;
+	mmc-hs200-1_8v;
+	/delete-property/ supports-cqe;
+	/delete-property/ mmc-hs400-1_8v;
+	/delete-property/ mmc-hs400-enhanced-strobe;
+	no-sd;
+	no-sdio;
+	non-removable;
+	status = "okay";
+};
+
+&sdmmc {
+	bus-width = <4>;
+	cap-sd-highspeed;
+	sd-uhs-sdr104;
+	disable-wp;
+	max-frequency = <150000000>;
+	no-mmc;
+	no-sdio;
+	vmmc-supply = <&vcc_3v3_sd_s0>;
+	vqmmc-supply = <&vccio_sd_s0>;
+	status = "okay";
+};
+
+/* UART2 is owned by fiq_debugger (1500000 baud, /dev/ttyFIQ0) */
+&uart0 { pinctrl-names = "default"; pinctrl-0 = <&uart0m2_xfer>; status = "okay"; };
+&uart1 { pinctrl-names = "default"; pinctrl-0 = <&uart1m1_xfer>; status = "okay"; };
+&uart3 { pinctrl-names = "default"; pinctrl-0 = <&uart3m2_xfer>; status = "okay"; };
+&uart4 { pinctrl-names = "default"; pinctrl-0 = <&uart4m1_xfer>; status = "okay"; };
+&uart7 { pinctrl-names = "default"; pinctrl-0 = <&uart7m2_xfer>; status = "okay"; };
+&uart9 { pinctrl-names = "default"; pinctrl-0 = <&uart9m1_xfer>; status = "okay"; };
+
+&can1 { pinctrl-names = "default"; pinctrl-0 = <&can1m1_pins>; status = "okay"; };
+&can2 { pinctrl-names = "default"; pinctrl-0 = <&can2m0_pins>; status = "okay"; };
+
+/* USB: OTG0 (fc000000, USB3 ADB + OTG host), Host1 (fc400000), EHCI/OHCI0 (RTL8821CU hub), EHCI/OHCI1 (4G) */
+&u2phy0 { status = "okay"; };
+&u2phy0_otg {
+	vbus-supply = <&vcc5v0_otg>;
+	status = "okay";
+};
+
+&u2phy1 { status = "okay"; };
+&u2phy1_otg {
+	phy-supply = <&vcc5v0_usb>;
+	status = "okay";
+};
+
+&u2phy2 { status = "okay"; };
+&u2phy2_host {
+	phy-supply = <&vcc5v0_usb>;
+	status = "okay";
+};
+
+&u2phy3 { status = "okay"; };
+&u2phy3_host {
+	phy-supply = <&vcc5v0_usb>;
+	status = "okay";
+};
+
+&usbdp_phy0 { status = "okay"; };
+&usbdp_phy0_u3 { status = "okay"; };
+&usbdp_phy1 { status = "okay"; };
+&usbdp_phy1_u3 { status = "okay"; };
+
+&usbdrd3_0 { status = "okay"; };
+&usbdrd_dwc3_0 {
+	dr_mode = "otg";
+	extcon = <&u2phy0>;
+	status = "okay";
+};
+
+&usbdrd3_1 { status = "okay"; };
+&usbdrd_dwc3_1 {
+	dr_mode = "host";
+	status = "okay";
+};
+
+&usb_host0_ehci { status = "okay"; };
+&usb_host0_ohci { status = "okay"; };
+&usb_host1_ehci { status = "okay"; };
+&usb_host1_ohci { status = "okay"; };
+
+&pinctrl {
+	sdmmc {
+		sd_s0_pwr: sd-s0-pwr {
+			rockchip,pins = <0 RK_PD3 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+
+	usb {
+		vcc5v0_otg_en: vcc5v0-otg-en {
+			rockchip,pins = <1 RK_PA6 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+};

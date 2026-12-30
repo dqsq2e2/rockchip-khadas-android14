@@ -339,8 +339,8 @@ static struct cdev bt_char_dev; /* bt character device structure */
 static struct class *bt_char_class; /* device class for usb char driver */
 static int bt_reset = 0;
 /* HCI device & lock */
-DEFINE_RWLOCK(hci_dev_lock);
-struct hci_dev *ghdev = NULL;
+static DEFINE_RWLOCK(hci_dev_lock);
+static struct hci_dev *ghdev = NULL;
 
 static void print_event(struct sk_buff *skb)
 {
@@ -2491,29 +2491,24 @@ static void set_wakeup_device_from_conf(firmware_info *fw_info)
     uint8_t num = 0;
     int i;
     struct file *fp;
-    mm_segment_t fs;
     loff_t pos;
 
     memset(paired_wakeup_bdaddr, 0, 7);
-    fp = filp_open(SET_WAKEUP_DEVICE_CONF, O_RDWR, 0);
+    fp = filp_open(SET_WAKEUP_DEVICE_CONF, O_RDONLY, 0);
     if (!IS_ERR(fp)) {
-        fs = get_fs();
-        set_fs(KERNEL_DS);
         pos = 0;
-        //read number
-        vfs_read(fp, &num, 1, &pos);
-        RTKBT_DBG("read number = %d", num);
-        if(num) {
-            for(i = 0; i < num; i++) {
-            vfs_read(fp, paired_wakeup_bdaddr, 7, &pos);
-            RTKBT_DBG("paired_wakeup_bdaddr: 0x%02x:0x%02x:0x%02x:0x%02x:0x%02x:0x%02x",
-                paired_wakeup_bdaddr[1],paired_wakeup_bdaddr[2],paired_wakeup_bdaddr[3],
-                paired_wakeup_bdaddr[4],paired_wakeup_bdaddr[5],paired_wakeup_bdaddr[6]);
-            set_wakeup_device(fw_info, paired_wakeup_bdaddr);
+        if (kernel_read(fp, &num, 1, &pos) == 1) {
+            RTKBT_DBG("read number = %d", num);
+            for (i = 0; i < num; i++) {
+                if (kernel_read(fp, paired_wakeup_bdaddr, 7, &pos) == 7) {
+                    RTKBT_DBG("paired_wakeup_bdaddr: 0x%02x:0x%02x:0x%02x:0x%02x:0x%02x:0x%02x",
+                        paired_wakeup_bdaddr[1],paired_wakeup_bdaddr[2],paired_wakeup_bdaddr[3],
+                        paired_wakeup_bdaddr[4],paired_wakeup_bdaddr[5],paired_wakeup_bdaddr[6]);
+                    set_wakeup_device(fw_info, paired_wakeup_bdaddr);
+                }
             }
         }
         filp_close(fp, NULL);
-        set_fs(fs);
     }
     else {
         RTKBT_ERR("open wakeup config file fail! errno = %ld", PTR_ERR(fp));
@@ -3065,7 +3060,7 @@ static int btusb_open(struct hci_dev *hdev)
     int err = 0;
 
     RTKBT_INFO("%s: Start, PM usage count %d", __func__,
-            atomic_read(&(data->intf->pm_usage_cnt)));
+            atomic_read(&(data->intf->dev.power.usage_count)));
 
     err = usb_autopm_get_interface(data->intf);
     if (err < 0)
@@ -3096,7 +3091,7 @@ static int btusb_open(struct hci_dev *hdev)
 done:
     usb_autopm_put_interface(data->intf);
     RTKBT_INFO("%s: End, PM usage count %d", __func__,
-            atomic_read(&(data->intf->pm_usage_cnt)));
+            atomic_read(&(data->intf->dev.power.usage_count)));
     return 0;
 
 failed:
@@ -3104,7 +3099,7 @@ failed:
     clear_bit(HCI_RUNNING, &hdev->flags);
     usb_autopm_put_interface(data->intf);
     RTKBT_ERR("%s: Failed, PM usage count %d", __func__,
-            atomic_read(&(data->intf->pm_usage_cnt)));
+            atomic_read(&(data->intf->dev.power.usage_count)));
     return err;
 }
 
@@ -3611,7 +3606,7 @@ static void btusb_waker(struct work_struct *work)
     int err;
 
     RTKBT_DBG("%s: PM usage count %d", __func__,
-            atomic_read(&data->intf->pm_usage_cnt));
+            atomic_read(&data->intf->dev.power.usage_count));
 
     err = usb_autopm_get_interface(data->intf);
     if (err < 0)

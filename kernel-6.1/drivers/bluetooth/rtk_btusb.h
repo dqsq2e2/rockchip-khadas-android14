@@ -676,7 +676,7 @@ typedef struct {
 static inline int getmacaddr(uint8_t * vnd_local_bd_addr)
 {
     struct file  *bdaddr_file;
-    mm_segment_t oldfs;
+    loff_t pos = 0;
     char buf[FACTORY_BT_BDADDR_STORAGE_LEN];
     int32_t i = 0;
     int ret = -1;
@@ -686,10 +686,7 @@ static inline int getmacaddr(uint8_t * vnd_local_bd_addr)
         RTKBT_INFO("No Mac Config for BT\n");
         return -1;
     }
-    oldfs = get_fs(); set_fs(KERNEL_DS);
-    bdaddr_file->f_op->llseek(bdaddr_file, 0, 0);
-    ret = vfs_read(bdaddr_file, buf, FACTORY_BT_BDADDR_STORAGE_LEN, &bdaddr_file->f_pos);
-    set_fs(oldfs);
+    ret = kernel_read(bdaddr_file, buf, FACTORY_BT_BDADDR_STORAGE_LEN, &pos);
     filp_close(bdaddr_file, NULL);
     if(ret == FACTORY_BT_BDADDR_STORAGE_LEN)
     {

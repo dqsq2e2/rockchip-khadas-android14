@@ -113,14 +113,16 @@ static void es8316_enable_spk(struct es8316_priv *es8316, bool enable)
 {
 	bool level;
 
+	if (!gpio_is_valid(es8316->spk_ctl_gpio))
+		return;
+
 	if (es8316->hp_inserted)
 		enable = 0;
 
 	level = enable ? es8316->spk_active_level : !es8316->spk_active_level;
-	//printk("es8316 spk_ctl_gpio %d\n",level);
-	if(enable != gpio_get_value(es8316->spk_ctl_gpio)){
-		gpio_set_value(es8316->spk_ctl_gpio, level);
-		printk("es8316 spk_ctl_gpio level=%d\n",level);
+	if (level != !!gpio_get_value_cansleep(es8316->spk_ctl_gpio)) {
+		gpio_set_value_cansleep(es8316->spk_ctl_gpio, level);
+		pr_debug("es8316 spk_ctl_gpio level=%d\n", level);
 	}
 }
 
@@ -1288,7 +1290,8 @@ static int es8316_i2c_probe(struct i2c_client *i2c,
 			dev_err(&i2c->dev, "Failed to request spk_ctl_gpio\n");
 			return ret;
 		}
-		if(gpio_get_value(es8316->hp_det_gpio))
+		if (!gpio_is_valid(es8316->hp_det_gpio) ||
+		    gpio_get_value_cansleep(es8316->hp_det_gpio))
 			es8316_enable_spk(es8316, true);
 	}
 
