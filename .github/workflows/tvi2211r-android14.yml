@@ -104,6 +104,32 @@ jobs:
           body: |
             # Techvision TVI2211R Khadas Android 14 Kernel 6.1
 
+      - name: Build DTB Only (for android-only target)
+        if: ${{ env.BUILD_TARGET == 'android' }}
+        working-directory: /builder
+        run: |
+          set -xe
+          cd /builder/kernel-6.1
+          make CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 ARCH=arm64 kedge2_defconfig android-14.config kedge2_defconfig tvi2211r.config
+          make CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 ARCH=arm64 -j$(nproc) rockchip/rk3588-techvision-tvi2211r.dtb
+          cp arch/arm64/boot/dts/rockchip/rk3588-techvision-tvi2211r.dtb /builder/release/rk3588-techvision-tvi2211r.dtb
+          wget -q -O /builder/release/Image "https://github.com/${GITHUB_REPOSITORY}/releases/download/tvi2211r_kernel/Image"
+          wget -q -O /builder/release/boot.img "https://github.com/${GITHUB_REPOSITORY}/releases/download/tvi2211r_kernel/boot.img"
+          (cd /builder/release && sha256sum boot.img Image rk3588-techvision-tvi2211r.dtb > KERNEL_SHA256SUMS)
+
+      - name: Upload Updated DTB to Kernel Release
+        if: ${{ env.BUILD_TARGET == 'android' }}
+        uses: ncipollo/release-action@main
+        with:
+          tag: tvi2211r_kernel
+          artifacts: |
+            /builder/release/rk3588-techvision-tvi2211r.dtb
+            /builder/release/KERNEL_SHA256SUMS
+          allowUpdates: true
+          removeArtifacts: false
+          replacesArtifacts: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build Dual-Mode Android 14 Image (Mainline U-Boot)
         if: ${{ env.BUILD_TARGET == 'all' || env.BUILD_TARGET == 'android' }}
         working-directory: /builder

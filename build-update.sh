@@ -49,20 +49,33 @@ test -x "${WORK}/ramdisk/init"
 mv "${WORK}/ramdisk/init" "${WORK}/ramdisk/init.real"
 install -m 0750 "${WORK}/grow-userdata" "${WORK}/ramdisk/init"
 
-python3 - "${WORK}/ramdisk/fstab.rk30board" <<'PY'
+python3 - "${WORK}/ramdisk/fstab.rk30board" "${WORK}/ramdisk/system/etc/ramdisk/build.prop" <<'PY'
 from pathlib import Path
 import re, sys
+
 p = Path(sys.argv[1])
 s = p.read_text()
 s = re.sub(r",inlinecrypt\b", "", s)
 s = re.sub(r",fileencryption=[^,\s]+", "", s)
 s = re.sub(r",keydirectory=[^,\s]+", "", s)
 p.write_text(s)
+
+rp = Path(sys.argv[2])
+if rp.is_file():
+    rs = rp.read_text()
+    rs = re.sub(r"^ro\.product\.bootimage\.brand=.*$", "ro.product.bootimage.brand=Techvision", rs, flags=re.M)
+    rs = re.sub(r"^ro\.product\.bootimage\.manufacturer=.*$", "ro.product.bootimage.manufacturer=Techvision", rs, flags=re.M)
+    rs = re.sub(r"^ro\.product\.bootimage\.model=.*$", "ro.product.bootimage.model=TVI2211R", rs, flags=re.M)
+    rs = re.sub(r"^ro\.product\.bootimage\.device=.*$", "ro.product.bootimage.device=tvi2211r", rs, flags=re.M)
+    rs = re.sub(r"^ro\.product\.bootimage\.name=.*$", "ro.product.bootimage.name=tvi2211r", rs, flags=re.M)
+    rs = rs.replace("BDY-G98", "TVI2211R")
+    rp.write_text(rs)
+    print("Updated ramdisk build.prop identity to Techvision TVI2211R")
 PY
 
 (cd "${WORK}/ramdisk" && find . | sort | cpio -o -H newc --quiet | gzip -n -9 > "${WORK}/ramdisk.img")
 
-echo "=== 3. Unsparse super.img & custom.img and adapt vendor for TVI2211R ==="
+echo "=== 3. Unsparse super.img & custom.img and adapt partitions for TVI2211R ==="
 simg2img "${WORK}/dl/super.img" "${WORK}/super.raw"
 if file "${WORK}/dl/custom.img" | grep -qi "sparse"; then
     simg2img "${WORK}/dl/custom.img" "${WORK}/custom.raw"
@@ -73,7 +86,7 @@ if [ "$(blkid -o value -s TYPE "${WORK}/custom.raw" || true)" = "ext4" ]; then
     e2fsck -fy "${WORK}/custom.raw" || [ "$?" = 1 ]
 fi
 
-# Inspect LP metadata inside super.raw and patch ext4 vendor/vendor_dlkm if writable
+# Inspect LP metadata inside super.raw for all 8 logical ext4 partitions
 python3 - "${WORK}/super.raw" "${WORK}/lp.env" <<'PY'
 import struct, sys
 from pathlib import Path
@@ -85,11 +98,12 @@ with open(sys.argv[1], "rb") as f:
     e_off, e_cnt, e_esz = struct.unpack_from("<III", m, 92)
     extents = [struct.unpack_from("<QIQI", m, hdr_sz + e_off + i * e_esz) for i in range(e_cnt)]
     lines = []
+    targets = ("system", "system_dlkm", "system_ext", "vendor", "vendor_dlkm", "odm", "odm_dlkm", "product")
     for i in range(p_cnt):
         pb = hdr_sz + p_off + i * p_esz
         name = m[pb:pb+36].split(b"\0", 1)[0].decode("ascii", "replace")
         _, first_ext, num_ext, _ = struct.unpack_from("<IIII", m, pb+36)
-        if name in ("vendor", "vendor_dlkm") and num_ext == 1:
+        if name in targets and num_ext == 1:
             sec_cnt, _, start_sec, _ = extents[first_ext]
             lines.append(f"LP_{name}_OFF={start_sec * 512}")
             lines.append(f"LP_{name}_SZ={sec_cnt * 512}")
@@ -97,6 +111,71 @@ with open(sys.argv[1], "rb") as f:
     print("\n".join(lines))
 PY
 source "${WORK}/lp.env"
+
+BUILD_YMD=$(date +%Y%m%d)
+
+# Patch device identity across system/system_dlkm/system_ext/odm/odm_dlkm/product/vendor_dlkm (zero-block-growth in-place)
+for lp_part in system system_dlkm system_ext odm odm_dlkm product vendor_dlkm; do
+    off_var="LP_${lp_part}_OFF"
+    sz_var="LP_${lp_part}_SZ"
+    if [ -z "${!off_var:-}" ]; then continue; fi
+    ploop=$(losetup --find --show --offset "${!off_var}" --sizelimit "${!sz_var}" "${WORK}/super.raw")
+    LOOPS+=("$ploop")
+    pfs=$(blkid -o value -s TYPE "$ploop" || true)
+    if [ "$pfs" = "ext4" ]; then
+        mkdir -p "${WORK}/mnt/${lp_part}"
+        mount -o rw "$ploop" "${WORK}/mnt/${lp_part}"
+        python3 - "${WORK}/mnt/${lp_part}" "${lp_part}" "${BUILD_YMD}" <<'PY'
+import re, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+part = sys.argv[2]
+ymd = sys.argv[3]
+
+def write_no_grow(path: Path, new_text: str):
+    old_bytes = path.read_bytes()
+    data = new_text.encode()
+    if len(data) > len(old_bytes):
+        # Trim comment-only lines so file never allocates a new ext4 block on tightly packed partitions
+        lines = new_text.splitlines(keepends=True)
+        out = []
+        excess = len(data) - len(old_bytes)
+        for ln in lines:
+            if excess > 0 and ln.lstrip().startswith("#"):
+                excess -= len(ln.encode())
+                continue
+            out.append(ln)
+        data = "".join(out).encode()
+        assert len(data) <= len(old_bytes), f"{path}: still grew {len(data)} > {len(old_bytes)}"
+    with path.open("r+b") as f:
+        f.write(data)
+        f.truncate(len(data))
+
+for rel in ("build.prop", "etc/build.prop", "system/build.prop"):
+    bp = root / rel
+    if not bp.is_file():
+        continue
+    s = bp.read_text()
+    s2 = re.sub(r"^(ro\.product\.[a-z_]+\.brand)=.*$", r"\1=Techvision", s, flags=re.M)
+    s2 = re.sub(r"^(ro\.product\.[a-z_]+\.manufacturer)=.*$", r"\1=Techvision", s2, flags=re.M)
+    s2 = re.sub(r"^(ro\.product\.[a-z_]+\.model)=.*$", r"\1=TVI2211R", s2, flags=re.M)
+    s2 = re.sub(r"^(ro\.build\.display\.id)=.*$", rf"\1=TVI2211R-android-14-v{ymd}", s2, flags=re.M)
+    s2 = s2.replace("BDY-G98", "TVI2211R")
+    if s2 != s:
+        write_no_grow(bp, s2)
+        print(f"Patched {part}/{rel} in-place ({len(s)} -> {len(bp.read_bytes())} B)")
+PY
+        if [ "$lp_part" = "vendor_dlkm" ] && [ -f "${WORK}/mnt/${lp_part}/lib/modules/modules.load" ]; then
+            : > "${WORK}/mnt/${lp_part}/lib/modules/modules.load"
+        fi
+        sync
+        umount "${WORK}/mnt/${lp_part}"
+        e2fsck -fy "$ploop" || [ "$?" = 1 ]
+    fi
+    losetup -d "$ploop"
+    LOOPS=()
+done
 
 if [ -n "${LP_vendor_OFF:-}" ]; then
     vloop=$(losetup --find --show --offset "${LP_vendor_OFF}" --sizelimit "${LP_vendor_SZ}" "${WORK}/super.raw")
@@ -107,12 +186,13 @@ if [ -n "${LP_vendor_OFF:-}" ]; then
         mkdir -p "${WORK}/mnt/vendor"
         mount -o rw "$vloop" "${WORK}/mnt/vendor"
         df -h "${WORK}/mnt/vendor"
-        python3 - "${WORK}/mnt/vendor" "${WORKDIR}/update-template/firmware" <<'PY'
+        python3 - "${WORK}/mnt/vendor" "${WORKDIR}/update-template/firmware" "${BUILD_YMD}" <<'PY'
 import os, re, sys
 from pathlib import Path
 
 vendor = Path(sys.argv[1])
 fw_src = Path(sys.argv[2])
+ymd = sys.argv[3]
 
 def write_inplace(path: Path, data: bytes):
     # Preserve existing inode, permissions, and SELinux security.selinux xattr without temp files.
@@ -163,9 +243,20 @@ mount_rc = vendor / "etc/init/hw/init.mount_all.rc"
 if mount_rc.is_file():
     s = mount_rc.read_text()
     s2 = re.sub(r"^([ \t]*exec_start wait_for_optee)", r"#\1", s, flags=re.M)
+    s2 = re.sub(r"^([ \t]*start tee-supplicant)", r"#\1", s2, flags=re.M)
     if s2 != s:
         write_inplace(mount_rc, s2.encode())
-        print("Commented out wait_for_optee in init.mount_all.rc")
+        print("Commented out wait_for_optee and tee-supplicant in init.mount_all.rc")
+
+tee_rc = vendor / "etc/init/init.tee-supplicant.rc"
+if tee_rc.is_file():
+    s = tee_rc.read_text()
+    s2 = re.sub(r"^([ \t]*start tee-supplicant)", r"#\1", s, flags=re.M)
+    if "disabled" not in s2:
+        s2 = re.sub(r"^(service tee-supplicant .*)$", r"\1\n    disabled", s2, flags=re.M)
+    if s2 != s:
+        write_inplace(tee_rc, s2.encode())
+        print("Disabled tee-supplicant respawn in init.tee-supplicant.rc")
 
 fstab = vendor / "etc/fstab.rk30board"
 if fstab.is_file():
@@ -186,8 +277,10 @@ if bprop.is_file():
         ("ro.product.vendor.model", "TVI2211R"),
         ("ro.product.vendor.device", "tvi2211r"),
         ("ro.product.vendor.name", "tvi2211r"),
+        ("ro.build.display.id", f"TVI2211R-android-14-v{ymd}"),
     ]:
         s = re.sub(rf"^{re.escape(key)}=.*$", f"{key}={val}", s, flags=re.M)
+    s = s.replace("BDY-G98", "TVI2211R")
     write_inplace(bprop, s.encode())
     print("Updated vendor build.prop identity to Techvision TVI2211R")
 PY
@@ -196,25 +289,6 @@ PY
         e2fsck -fy "$vloop" || [ "$?" = 1 ]
     fi
     losetup -d "$vloop"
-    LOOPS=()
-fi
-
-if [ -n "${LP_vendor_dlkm_OFF:-}" ]; then
-    dloop=$(losetup --find --show --offset "${LP_vendor_dlkm_OFF}" --sizelimit "${LP_vendor_dlkm_SZ}" "${WORK}/super.raw")
-    LOOPS+=("$dloop")
-    dfs=$(blkid -o value -s TYPE "$dloop" || true)
-    echo "Khadas vendor_dlkm filesystem: ${dfs}"
-    if [ "$dfs" = "ext4" ]; then
-        mkdir -p "${WORK}/mnt/vdlkm"
-        mount -o rw "$dloop" "${WORK}/mnt/vdlkm"
-        if [ -f "${WORK}/mnt/vdlkm/lib/modules/modules.load" ]; then
-            : > "${WORK}/mnt/vdlkm/lib/modules/modules.load"
-        fi
-        sync
-        umount "${WORK}/mnt/vdlkm"
-        e2fsck -fy "$dloop" || [ "$?" = 1 ]
-    fi
-    losetup -d "$dloop"
     LOOPS=()
 fi
 
@@ -247,7 +321,7 @@ parts = [
     ("custom",  custom_mib),
     ("backup",          4),
     ("cache",         128),
-    ("metadata",       16),
+    ("metadata",       64),
     ("frp",             1),
     ("baseparameter",   1),
     ("super",    super_mib),

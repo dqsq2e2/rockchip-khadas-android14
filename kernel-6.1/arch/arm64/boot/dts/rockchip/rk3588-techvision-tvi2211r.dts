@@ -352,7 +352,7 @@
 		rockchip,format = "i2s";
 		rockchip,bitclock-master = <&hdmirx_ctrler>;
 		rockchip,frame-master = <&hdmirx_ctrler>;
-		rockchip,card-name = "rockchip,hdmiin";
+		rockchip,card-name = "rockchip-hdmirx";
 		rockchip,cpu = <&i2s7_8ch>;
 		rockchip,codec = <&hdmirx_ctrler 0>;
 		rockchip,jack-det;
@@ -875,6 +875,7 @@
 &usbdrd3_0 { status = "okay"; };
 &usbdrd_dwc3_0 {
 	dr_mode = "otg";
+	extcon = <&u2phy0>;
 	status = "okay";
 };
 &usbdrd3_1 { status = "okay"; };
